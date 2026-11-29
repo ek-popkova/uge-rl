@@ -10,8 +10,8 @@ of the final checkpoint AND of an early milestone checkpoint (``milestone_<p>pct
         --reward balanced --condition main --from-eval-csv results/eval/ppo/balanced/main/seed0/main.csv \
         --outcome crashed --n 3 --out-dir results/videos
 
-Agent loading is a TODO: ``load_agent`` is a registry that raises NotImplementedError for ``ddqn`` / ``ppo``
-until the agents exist (the scripted baselines ``random``, ``idle``, ``slower``, ``faster`` work for testing
+Agent loading: ``load_agent`` is a registry. ``ddqn`` loads ``DDQNAgent.from_checkpoint``; ``ppo`` raises
+NotImplementedError until the PPO agent exists (the scripted baselines ``random``, ``idle``, ``slower``, ``faster`` work for testing
 the pipeline; ``--checkpoint`` is ignored for them).
 """
 
@@ -28,8 +28,9 @@ from common.failure_cases import OUTCOMES, seeds_by_outcome
 
 
 def _load_ddqn(checkpoint: str) -> Agent:
-    # TODO: from ddqn.agent import DDQNAgent; agent = DDQNAgent(...); agent.load(checkpoint); return agent
-    raise NotImplementedError("TODO: load a trained DDQN agent from a checkpoint")
+    from ddqn.agent import DDQNAgent
+
+    return DDQNAgent.from_checkpoint(checkpoint)
 
 
 def _load_ppo(checkpoint: str) -> Agent:

@@ -50,7 +50,7 @@ from common.train_logging import (
     read_logs,
 )
 from common.training import SimulatedInterrupt, TrainingRun, resolve_setup
-from ddqn.train import DDQNTrainer
+from ppo.train import PPOTrainer
 
 TIME_COLUMNS = {
     "wall_s", "train_wall_s", "update_time_s", "cum_env_time_s", "cum_update_time_s", "cum_val_time_s",
@@ -240,9 +240,10 @@ def test_existing_run_is_protected_unless_overwrite_or_resume(runs, tmp_path):
 
 
 def test_stub_trainers_raise_before_anything_is_written(tmp_path):
-    setup = resolve_setup("ddqn", ["--out-dir", str(tmp_path), "--benchmark-steps", "0"])
+    # DDQN is implemented; PPO is still a stub until its owner replaces it (then drop this test).
+    setup = resolve_setup("ppo", ["--out-dir", str(tmp_path), "--benchmark-steps", "0"])
     with pytest.raises(NotImplementedError):
-        TrainingRun(setup, DDQNTrainer, quiet=True).run()
+        TrainingRun(setup, PPOTrainer, quiet=True).run()
     assert not any(tmp_path.iterdir())
 
 
@@ -662,9 +663,10 @@ def test_video_script_cli_resolves_seeds_and_registry(tmp_path):
     assert resolve_seeds(p.parse_args(["--algo", "ppo", "--episodes", "2"])) == [10000, 10001]
     with pytest.raises(ValueError):
         resolve_seeds(p.parse_args(["--algo", "ppo", "--seeds", "1", "--from-eval-csv", str(csv)]))
-    for algo in ("ddqn", "ppo"):
-        with pytest.raises(NotImplementedError):
-            load_agent(algo, "final.pt")
+    with pytest.raises(NotImplementedError):
+        load_agent("ppo", "final.pt")
+    with pytest.raises(FileNotFoundError):  # DDQN loading is implemented; a missing file fails loudly
+        load_agent("ddqn", str(tmp_path / "missing.pt"))
     assert load_agent("idle", "").act(None) == ACTION_INDEX["IDLE"]
 
 
