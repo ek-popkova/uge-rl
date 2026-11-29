@@ -3,7 +3,7 @@
 The agent is deliberately light: it holds ONLY the online Q-network (no target network, no optimizer, no replay
 buffer). Those belong to the trainer (``ddqn/train.py``). The agent is what gets validated in worker processes
 (``common.evaluate.validate`` pickles it), saved as ``final.pt`` / ``milestone_<p>pct.pt``, timed by the inference
-benchmark and loaded by ``scripts/record_video.py``. See ``DDQN_trace/TRACE.md`` (step 2) for the reasoning.
+benchmark and loaded by ``scripts/record_video.py``.
 
 Policy:
 * ``act(obs, deterministic=True)``: greedy, ``argmax_a Q(obs, a)`` (evaluation protocol: greedy for DDQN).

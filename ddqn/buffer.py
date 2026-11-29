@@ -3,7 +3,7 @@
 A fixed-size circular buffer of transitions ``(obs, action, reward, next_obs, terminated)`` stored in
 pre-allocated numpy arrays. When it is full, the oldest transition is overwritten.
 
-Design decisions (see ``DDQN_trace/TRACE.md`` for the reasoning):
+Design decisions:
 
 * Only ``terminated`` is stored, never ``done = terminated or truncated``. A time-limit truncation is not
   a terminal state, so the TD target must still bootstrap from ``next_obs`` (docs/evaluation_protocol.md,

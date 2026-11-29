@@ -149,6 +149,7 @@ def test_update_schedule(tmp_path):
     assert trainer.n_updates == 0
     trainer.collect_and_update(13)  # env steps 8, 10, ..., 20 -> 7 rounds x 2 gradient steps
     assert trainer.n_updates == 14 == trainer.ctx.logger.update_idx
+    assert trainer.ctx.logger.sample_idx == 14 * 4  # every update reports its batch size (n_gradient_samples)
     assert trainer.ctx.env_step == 20 and len(trainer.buffer) == 20
 
 

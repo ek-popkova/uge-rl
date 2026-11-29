@@ -17,8 +17,6 @@ One call of ``collect_and_update(1)`` (``step_granularity = 1``):
    ``y = r + gamma * (1 - terminated) * Q_target(s', argmax_a Q_online(s', a))``, Huber loss, Adam, gradient
    clipping at ``max_grad_norm``; each update is reported with ``ctx.log_update(...)``;
 4. every ``target_update_interval`` env steps: target <- tau * online + (1 - tau) * target (tau = 1: hard copy).
-
-Reasoning for every choice: ``DDQN_trace/TRACE.md`` (step 3).
 """
 
 from __future__ import annotations
@@ -126,7 +124,9 @@ class DDQNTrainer(Trainer):
                 for _ in range(cfg.gradient_steps):
                     with ctx.timers.update():
                         stats = self.gradient_step(self.buffer.sample(cfg.batch_size, self.rng))
-                    ctx.log_update(**stats, epsilon=self.agent.epsilon, buffer_size=len(self.buffer))
+                    # one optimizer step on one batch: n_updates = 1, n_samples = batch_size (same units as PPO)
+                    ctx.log_update(n_samples=cfg.batch_size, **stats, epsilon=self.agent.epsilon,
+                                   buffer_size=len(self.buffer))
             if step % cfg.target_update_interval == 0:
                 with ctx.timers.update():
                     soft_update(self.target_net, self.q_net, cfg.tau)
