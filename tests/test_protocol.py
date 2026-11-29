@@ -62,13 +62,9 @@ def test_shared_decisions_are_frozen_and_equal_for_both_algorithms():
     assert p.ppo_shared_trunk is False  # separate actor and critic
     assert TrainBudget().milestone_fractions == (0.1, 0.25, 0.5)
     check_comparable(d, p)
-    # none of the decided values is a placeholder any more; DDQN's algorithm-specific values still are,
-    # PPO's were decided by tuning (docs/tuning_log.md)
-    for cls in (DDQNConfig, PPOConfig):
-        names = {n.split(".")[1] for n in placeholders_in_use(cls())}
-        assert not names & {"gamma", "hidden_sizes", "activation", "obs_flatten", "ppo_shared_trunk", "device"}
-    assert {"lr", "max_grad_norm"} <= {n.split(".")[1] for n in placeholders_in_use(DDQNConfig())}
-    assert placeholders_in_use(PPOConfig()) == []
+    # no placeholder is left: the shared values are decided, and both algorithms' own values were decided by tuning
+    # (docs/tuning_log.md; pinned in tests/test_frozen_values.py)
+    assert placeholders_in_use(DDQNConfig()) == [] and placeholders_in_use(PPOConfig()) == []
     # the budget is frozen after the calibration (tests/test_frozen_values.py); only algorithm-specific values are placeholders
     assert placeholders_in_use(TrainBudget()) == []
     assert TrainBudget().checkpoint_every_env_steps == 10_000
@@ -310,7 +306,7 @@ def test_grid_raises_instead_of_clipping_when_a_value_falls_outside():
 
 def test_eps_decay_fraction_is_resolved_to_absolute_steps():
     cfg = DDQNConfig()
-    assert cfg.eps_decay_fraction == 0.3 and "eps_decay_fraction" in cfg.placeholder_fields()
+    assert cfg.eps_decay_fraction == 0.3 and cfg.placeholder_fields() == []  # decided by tuning (default kept)
     assert [cfg.eps_decay_steps(n) for n in (100_000, 150_000, 200_000, 300_000)] == [30_000, 45_000, 60_000, 90_000]
     assert DDQNConfig(eps_decay_fraction=1e-9).eps_decay_steps(1000) == 1  # never 0
     assert resolve_hyperparameters(cfg, TrainBudget(total_env_steps=200_000)) == {"eps_decay_steps": 60_000}

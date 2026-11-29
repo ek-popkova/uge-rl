@@ -12,7 +12,7 @@ conditions, so all shared code lives in the `common/` package.
 ```
 .
 ├── common/       # shared code (see below): env config and factory, rewards, evaluation, metrics, training harness
-├── ddqn/         # Double DQN implementation (stub: agent.py, train.py with the algorithm still to write)
+├── ddqn/         # Double DQN implementation (buffer.py, agent.py, train.py)
 ├── ppo/          # PPO implementation: PPO-Clip and PPO-KL (core.py math, train.py trainer, agent.py; see ppo/README.md)
 ├── scripts/      # scripted baselines, video recording (the only script that renders), pilot experiments (scripts/pilot/)
 ├── tests/        # pytest: config, rewards, evaluation protocol, metrics, training harness (RandomTrainer end to end)
@@ -122,9 +122,8 @@ python -m scripts.eval_baselines --workers 8 [--resume]
 
 ## Training
 
-PPO is implemented (`ppo/README.md`); DDQN is still a stub. A run is the shared harness `common.training.TrainingRun`
-plus an algorithm `Trainer` (`ddqn/train.py`, `ppo/train.py`; the DDQN stub stops with `NotImplementedError` before
-anything is written). Everything the comparisons need is then logged
+Both algorithms are implemented and tuned (`ddqn/README.md`, `ppo/README.md`). A run is the shared harness
+`common.training.TrainingRun` plus an algorithm `Trainer` (`ddqn/train.py`, `ppo/train.py`). Everything the comparisons need is then logged
 automatically and identically for both algorithms, with `env_step` (environment transitions, summed over vector envs)
 as the x-axis.
 
@@ -149,9 +148,9 @@ python -m ddqn.train --reward balanced --seed 0 --resume                   # con
 Before the first step the harness measures the simulator speed in a quiet process and prints the runtime estimate
 (simulation only; network updates are not included). The shared decisions are frozen (gamma 0.99; MLP 256x256 ReLU on the 25
 flattened observation features, built by `common/networks.py`; tuning and sensitivity protocol; milestones 10 / 25 / 50%:
-`docs/config_decisions.md`, "Shared training decisions"). The budget (`total_env_steps = 300,000`, `val_every_env_steps = 12,000`, `val_n_episodes = 20`), `TARGET_PERFORMANCE["strong"]` and `TARGET_CONSECUTIVE = 3` were frozen after the SB3 calibration (`docs/config_decisions.md`, "Values frozen after the calibration"); only the algorithm-specific hyperparameters are still
-**placeholders** until decided (`common/train_config.py`; list in `CLAUDE.md`, "TO DECIDE BEFORE TRAINING"); the run warns
-about every placeholder it uses.
+`docs/config_decisions.md`, "Shared training decisions"). The budget (`total_env_steps = 300,000`, `val_every_env_steps = 12,000`, `val_n_episodes = 20`), `TARGET_PERFORMANCE["strong"]` and `TARGET_CONSECUTIVE = 3` were frozen after the SB3 calibration (`docs/config_decisions.md`, "Values frozen after the calibration"); the algorithm-specific hyperparameters were
+decided by tuning (`docs/tuning_log.md`; plain defaults in `common/train_config.py`), so no placeholder is left; the run would warn
+about any placeholder it uses.
 
 Tuning and sensitivity runs (rules in `docs/config_decisions.md`; log in `docs/tuning_log.md`):
 

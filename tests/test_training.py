@@ -199,10 +199,7 @@ def test_run_meta_has_every_field(runs, key):
     cfg_cls = DDQNConfig if algo == "ddqn" else PPOConfig
     assert cfg_cls.from_dict(meta["hyperparameters"]).to_dict() == meta["hyperparameters"]
     assert meta["budget"]["total_env_steps"] == TOTAL and set(meta["budget_overrides"]) >= {"total_env_steps"}
-    if algo == "ddqn":  # DDQN's algorithm-specific values are still placeholders; PPO's were decided by tuning
-        assert any(p.endswith("lr") for p in meta["placeholders_in_use"])
-    else:
-        assert meta["placeholders_in_use"] == []
+    assert meta["placeholders_in_use"] == []  # both algorithms' values were decided by tuning (docs/tuning_log.md)
     # relative hyperparameters are stored as absolute values: DDQN eps_decay_fraction 0.3 x 80 steps, PPO rollout 2 x 10
     assert meta["resolved"] == ({"eps_decay_steps": 24} if algo == "ddqn" else {"rollout_size": 20})
     env = meta["env"]
@@ -452,14 +449,20 @@ def test_variant_names_and_no_collision_with_main(tmp_path):
 
 
 def test_placeholders_are_listed_and_overrides_are_not():
-    names = placeholders_in_use(DDQNConfig(), TrainBudget())
-    assert "DDQNConfig.lr" in names and not any(n.startswith("TrainBudget.") for n in names)  # the budget is frozen
-    assert "DDQNConfig.device" not in names  # decided by CLAUDE.md rule 8
-    # shared decisions are plain defaults now (tests/test_protocol.py)
-    for decided in ("gamma", "hidden_sizes", "activation", "obs_flatten"):
-        assert f"DDQNConfig.{decided}" not in names and f"PPOConfig.{decided}" not in placeholders_in_use(PPOConfig())
-    assert "TrainBudget.milestone_fractions" not in names
-    assert "DDQNConfig.lr" not in placeholders_in_use(DDQNConfig(), overridden=["lr"])
+    # every real value is decided now (both algorithms tuned, budget frozen): nothing is reported as a placeholder
+    assert placeholders_in_use(DDQNConfig(), PPOConfig(), TrainBudget()) == []
+    # the mechanism itself, on a stand-in config: a placeholder is listed unless it is overridden explicitly
+    from dataclasses import dataclass
+
+    from common.train_config import _ConfigBase, _ph
+
+    @dataclass(frozen=True)
+    class StandIn(_ConfigBase):
+        lr: float = _ph(1e-3)
+        gamma: float = 0.99
+
+    assert placeholders_in_use(StandIn()) == ["StandIn.lr"]
+    assert placeholders_in_use(StandIn(), overridden=["lr"]) == []
     assert set(TARGET_PERFORMANCE) == {"beats_idle", "strong"}  # two pre-registered levels
     assert all(len(conds) >= 2 for conds in TARGET_PERFORMANCE.values())  # joint: safety and efficiency
     assert isinstance(TARGET_CONSECUTIVE, int) and TARGET_CONSECUTIVE >= 2  # one lucky point must not count

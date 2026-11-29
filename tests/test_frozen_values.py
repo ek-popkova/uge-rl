@@ -73,6 +73,20 @@ def test_ppo_defaults_are_frozen_after_tuning():
     check_comparable(DDQNConfig(), cfg, TrainBudget())
 
 
+def test_ddqn_defaults_are_frozen_after_tuning():
+    """DDQNConfig holds the configuration chosen by tuning (tune-target2000, docs/tuning_log.md), with no placeholder left."""
+    cfg = DDQNConfig()
+    assert placeholders_in_use(cfg) == []
+    assert {k: getattr(cfg, k) for k in (
+        "lr", "buffer_size", "batch_size", "learning_starts", "train_freq", "gradient_steps", "target_update_interval",
+        "tau", "eps_start", "eps_end", "eps_decay_fraction", "max_grad_norm")} == {
+        "lr": 5e-4, "buffer_size": 50_000, "batch_size": 64, "learning_starts": 1_000, "train_freq": 1,
+        "gradient_steps": 1, "target_update_interval": 2_000, "tau": 1.0, "eps_start": 1.0, "eps_end": 0.05,
+        "eps_decay_fraction": 0.3, "max_grad_norm": 10.0}
+    assert cfg.eps_decay_steps(TrainBudget().total_env_steps) == 90_000
+    check_comparable(cfg, PPOConfig(), TrainBudget())
+
+
 def test_the_strong_level_stays_out_of_reach_of_the_scripted_baselines():
     strong = {c["metric"]: c for c in TARGET_PERFORMANCE["strong"]}
     idle_crash, idle_speed, slower_speed = 0.60, 24.7564, 20.03  # baselines on VAL_SEEDS (docs/config_decisions.md)
