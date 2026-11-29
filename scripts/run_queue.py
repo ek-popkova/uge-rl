@@ -1,13 +1,15 @@
-"""Night queue for PPO runs: sequential starts, bounded parallelism, resumable.
+"""Night queue for training runs of one algorithm: sequential starts, bounded parallelism, resumable.
 
     python -m scripts.run_queue --plan main --max-parallel 8 --stagger-seconds 120 --no-start-after 03:30
     python -m scripts.run_queue --plan main sensitivity supplementary --dry-run
+    python -m scripts.run_queue --algo ddqn --plan main sensitivity --dry-run
 
-Plans are built from the code (never typed by hand) and concatenated in the order given:
+``--algo`` (``ppo`` by default, or ``ddqn``) selects the algorithm; each machine trains one algorithm (CLAUDE.md, "Two
+machines, split BY ALGORITHM"). Plans are built from the code (never typed by hand) and concatenated in the order given:
 
     main           4 rewards x seeds 0-4; balanced seeds 0, 1, 2 first (they are also the sensitivity base point)
-    sensitivity    PPO runs of ``common.train_config.expand_sensitivity_grid()``
-    supplementary  PPO runs of ``common.train_config.expand_supplementary_runs()``
+    sensitivity    the algorithm's runs of ``common.train_config.expand_sensitivity_grid()``
+    supplementary  the algorithm's runs of ``common.train_config.expand_supplementary_runs()`` (none for DDQN so far)
 
 The run directory decides what happens to each run (nothing is ever deleted, ``--overwrite`` is never used):
 
@@ -17,7 +19,7 @@ The run directory decides what happens to each run (nothing is ever deleted, ``-
     anything else / written very recently blocked: logged and skipped, needs a human (the harness would refuse it, and a
                                           recent write means a process may still be running)
 
-Each run is a child process ``python -m ppo.train <run args> --workers 1 --force`` (one simulator process per run, so
+Each run is a child process ``python -m <algo>.train <run args> --workers 1 --force`` (one simulator process per run, so
 ``--max-parallel`` is the number of busy simulator processes; CLAUDE.md allows at most 8). Output goes to
 ``results/_launch/<plan>/<run>.{out,err}.log``; every start / finish / exit code to ``results/_launch/queue_<date>.log``.
 A run that exits non-zero is logged and not retried in the same session.
@@ -44,7 +46,8 @@ from common.config import REWARDS, TRAIN_SEEDS
 from common.paths import RESULTS_DIR, run_dir
 from common.train_config import expand_sensitivity_grid, expand_supplementary_runs
 
-ALGO = "ppo"
+ALGOS = ("ppo", "ddqn")
+DEFAULT_ALGO = "ppo"
 PLAN_NAMES = ("main", "sensitivity", "supplementary")
 MAIN_REWARD_ORDER = ("balanced", "default", "efficiency", "safety")
 SENSITIVITY_SEEDS_FIRST = 3  # balanced seeds 0, 1, 2 first: the base point of every sensitivity setting
@@ -59,22 +62,23 @@ class QueuedRun:
     reward: str
     variant: str
     seed: int
-    cli_args: tuple[str, ...]  # arguments of ``python -m ppo.train`` identifying the run (no --workers / --force / --resume)
+    cli_args: tuple[str, ...]  # arguments of ``python -m <algo>.train`` identifying the run (no --workers / --force / --resume)
+    algo: str = DEFAULT_ALGO
 
     @property
     def name(self) -> str:
         """File-name-safe run id for the log files."""
-        return f"{ALGO}_{self.reward}_{self.variant}_seed{self.seed}"
+        return f"{self.algo}_{self.reward}_{self.variant}_seed{self.seed}"
 
     def directory(self, root: Path) -> Path:
-        return run_dir(ALGO, self.reward, self.seed, root, self.variant)
+        return run_dir(self.algo, self.reward, self.seed, root, self.variant)
 
 
 # ----------------------------------------------------------------------------------------------------------------------
 # Planning
 
 
-def plan_main() -> list[QueuedRun]:
+def plan_main(algo: str = DEFAULT_ALGO) -> list[QueuedRun]:
     """Main grid: balanced seeds 0-2 first, then the remaining runs by seed (rewards in MAIN_REWARD_ORDER)."""
     assert set(MAIN_REWARD_ORDER) == set(REWARDS), "MAIN_REWARD_ORDER must list every training reward preset"
     pairs = [(r, s) for r in MAIN_REWARD_ORDER for s in TRAIN_SEEDS]
@@ -86,39 +90,41 @@ def plan_main() -> list[QueuedRun]:
         return (0, seed, 0) if base_point else (1, seed, MAIN_REWARD_ORDER.index(reward))
 
     return [
-        QueuedRun("main", r, "main", s, ("--reward", r, "--seed", str(s))) for r, s in sorted(pairs, key=key)
+        QueuedRun("main", r, "main", s, ("--reward", r, "--seed", str(s)), algo) for r, s in sorted(pairs, key=key)
     ]
 
 
-def plan_sensitivity() -> list[QueuedRun]:
+def plan_sensitivity(algo: str = DEFAULT_ALGO) -> list[QueuedRun]:
     runs = []
     for r in expand_sensitivity_grid():
-        if r.algo != ALGO:
+        if r.algo != algo:
             continue
         args = tuple(r.cli_args())
         reward = args[args.index("--reward") + 1]
-        runs.append(QueuedRun("sensitivity", reward, r.variant, r.seed, args))
+        runs.append(QueuedRun("sensitivity", reward, r.variant, r.seed, args, algo))
     return runs
 
 
-def plan_supplementary() -> list[QueuedRun]:
+def plan_supplementary(algo: str = DEFAULT_ALGO) -> list[QueuedRun]:
     return [
-        QueuedRun("supplementary", r.reward, r.variant, r.seed, tuple(r.cli_args()))
+        QueuedRun("supplementary", r.reward, r.variant, r.seed, tuple(r.cli_args()), algo)
         for r in expand_supplementary_runs()
-        if r.algo == ALGO
+        if r.algo == algo
     ]
 
 
-PLANS: dict[str, Callable[[], list[QueuedRun]]] = {
+PLANS: dict[str, Callable[[str], list[QueuedRun]]] = {
     "main": plan_main, "sensitivity": plan_sensitivity, "supplementary": plan_supplementary,
 }
 
 
-def build_plan(names: Sequence[str]) -> list[QueuedRun]:
-    """Concatenate the named plans in the order given (a name given twice is used once, at its first place)."""
+def build_plan(names: Sequence[str], algo: str = DEFAULT_ALGO) -> list[QueuedRun]:
+    """Concatenate the named plans of ``algo`` in the order given (a name given twice is used once, at its first place)."""
+    if algo not in ALGOS:
+        raise ValueError(f"unknown algorithm {algo!r}; choose from {ALGOS}")
     runs: list[QueuedRun] = []
     for name in dict.fromkeys(names):
-        runs += PLANS[name]()
+        runs += PLANS[name](algo)
     return runs
 
 
@@ -142,11 +148,11 @@ def classify(run: QueuedRun, root: Path, now: Optional[float] = None) -> str:
         return BLOCKED  # written recently: probably still running (orphan of an earlier queue)
     if (d / "resume.pt").exists():
         return RESUME
-    return BLOCKED  # logs but no checkpoint: ``ppo.train`` refuses it without --overwrite; needs a human
+    return BLOCKED  # logs but no checkpoint: ``<algo>.train`` refuses it without --overwrite; needs a human
 
 
 def child_command(run: QueuedRun, action: str) -> list[str]:
-    cmd = [sys.executable, "-m", f"{ALGO}.train", *run.cli_args, "--workers", "1", "--force"]
+    cmd = [sys.executable, "-m", f"{run.algo}.train", *run.cli_args, "--workers", "1", "--force"]
     if action == RESUME:
         cmd.append("--resume")
     return cmd
@@ -303,6 +309,7 @@ def detach(argv: Sequence[str]) -> int:
 def main(argv: Optional[Sequence[str]] = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    p.add_argument("--algo", choices=ALGOS, default=DEFAULT_ALGO, help="algorithm whose runs are queued (one per machine)")
     p.add_argument("--plan", nargs="+", choices=PLAN_NAMES, default=["main"], help="plans to run, in this order")
     p.add_argument("--max-parallel", type=int, default=8, help="busy simulator processes (CLAUDE.md: at most 8)")
     p.add_argument("--stagger-seconds", type=float, default=120.0, help="pause between starts (start-up benchmarks)")
@@ -314,7 +321,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not 1 <= args.max_parallel <= 8:
         p.error("--max-parallel must be in 1..8 (agreed resource limit)")
 
-    runs = build_plan(args.plan)
+    runs = build_plan(args.plan, args.algo)
     if args.dry_run:
         print(describe(runs, args.out_dir))
         return 0
@@ -325,6 +332,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     log_path = root / "_launch" / f"queue_{dt.date.today():%Y-%m-%d}.log"
     queue = Queue(runs, root, args.max_parallel, args.stagger_seconds, parse_deadline(args.no_start_after, dt.datetime.now()),
                   log_path)
+    queue.log(f"algo={args.algo} plans={args.plan}")
     try:
         queue.run()
     finally:
