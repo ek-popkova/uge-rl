@@ -86,6 +86,31 @@ def test_child_command(tmp_path):
     assert "--overwrite" not in fresh + resumed
 
 
+def test_ddqn_plans_commands_and_directories(tmp_path):
+    main, sens = rq.plan_main("ddqn"), rq.plan_sensitivity("ddqn")
+    # same order as PPO (balanced seeds 0-2 first), only the algorithm differs
+    assert [(r.reward, r.seed) for r in main] == [(r.reward, r.seed) for r in rq.plan_main()]
+    assert len(main) == 20 and all(r.algo == "ddqn" for r in main)
+    assert [(r.variant, r.seed) for r in sens] == [(g.variant, g.seed) for g in expand_sensitivity_grid() if g.algo == "ddqn"]
+    assert len(sens) == 12 and {r.variant for r in sens} == {
+        "lr=0.000166667", "lr=0.0015", "eps_decay_fraction=0.1", "eps_decay_fraction=0.5"}
+    assert rq.plan_supplementary("ddqn") == []  # the registry holds PPO entries only
+    plan = rq.build_plan(["main", "sensitivity", "supplementary"], "ddqn")
+    assert len(plan) == 32 and len({r.name for r in plan}) == 32 and all(r.name.startswith("ddqn_") for r in plan)
+    assert main[0].directory(tmp_path) == tmp_path / "runs" / "ddqn" / "balanced" / "main" / "seed0"
+    cmd = rq.child_command(main[0], rq.FRESH)
+    assert cmd[:3] == [sys.executable, "-m", "ddqn.train"] and cmd[-3:] == ["--workers", "1", "--force"]
+    assert rq.plan_main()[0].algo == "ppo" and rq.child_command(rq.plan_main()[0], rq.FRESH)[2] == "ppo.train"  # default
+    with pytest.raises(ValueError, match="unknown algorithm"):
+        rq.build_plan(["main"], "dqn")
+
+
+def test_ddqn_dry_run_lists_the_ddqn_runs(tmp_path, capsys):
+    assert rq.main(["--algo", "ddqn", "--plan", "main", "sensitivity", "--dry-run", "--out-dir", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "ddqn_balanced_main_seed0" in out and "ppo_" not in out and "total 32: fresh 32" in out
+
+
 def test_deadline_is_the_next_occurrence_of_the_local_time():
     start = dt.datetime(2026, 11, 29, 23, 0)
     assert rq.parse_deadline("03:30", start) == dt.datetime(2026, 11, 30, 3, 30)
