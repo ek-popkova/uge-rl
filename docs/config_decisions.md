@@ -115,7 +115,7 @@ Each level is joint and must stay unreachable for the scripted baselines: `slowe
 crash bound alone would reward braking; `idle` crashes in 71% of the episodes at 24.7 m/s (`docs/evaluation_protocol.md`
 section 8). On `VAL_SEEDS` the baselines have crash rate / mean speed: random 0.70 / 24.24, idle 0.60 / 24.76, slower 0.00 / 20.03,
 faster 1.00 / 28.90 m/s; `tests/test_training.py::test_no_scripted_baseline_meets_target_performance` checks both levels. The
-budget (`total_env_steps`, validation interval and episodes) is frozen as well (below); only the DDQN algorithm-specific hyperparameters (`common/train_config.py`) are still placeholders (the PPO ones were decided by tuning, "PPO hyperparameters decided by tuning" below).
+budget (`total_env_steps`, validation interval and episodes) is frozen as well (below); no placeholder is left: the DDQN and PPO algorithm-specific hyperparameters were decided by tuning ("DDQN hyperparameters decided by tuning" and "PPO hyperparameters decided by tuning" below).
 
 ## Shared training decisions
 
@@ -123,7 +123,7 @@ Agreed by the team and identical for DDQN and PPO; code: `common/train_config.py
 (tuning and sensitivity constants), `common/aggregate.py`. **These may only change by team agreement. A change after the main
 grid has started is reported as a deviation** (`docs/evaluation_protocol.md` section 10). The budget and the target values were frozen after
 the SB3 calibration (next section); no shared item is open any more. Everything else that is still a placeholder
-(`CLAUDE.md`, "TO DECIDE BEFORE TRAINING") is an algorithm-specific hyperparameter and stays with its owner; after tuning only DDQN's are left.
+(`CLAUDE.md`, "TO DECIDE BEFORE TRAINING") is an algorithm-specific hyperparameter and stays with its owner; after tuning none is left.
 
 | Decision | Value | Justification |
 |---|---|---|
@@ -138,7 +138,7 @@ the SB3 calibration (next section); no shared item is open any more. Everything 
 | supplementary runs | pre-declared registry `SUPPLEMENTARY_RUNS` (`common/train_config.py`), variant `supp-<name>` (`runs/<algo>/<reward>/supp-<name>/seed<s>/`), frozen budget, training density, seeds of `TRAIN_SEEDS`; supplementary reward presets in `common.config.SUPPLEMENTARY_REWARDS`, usable by registered `supp-` runs only; `check_run_roles` refuses every unregistered variant (debug runs, whose total steps / validation settings differ from the frozen budget, excepted); excluded from every DDQN vs PPO table (`include_supplementary=False`) | declared before training like the sensitivity grid, so no extra run can be added after seeing results without showing up as a registry change; a variant name always tells the role. Entries: "Supplementary runs" below |
 | sensitivity framework | reward `balanced`, density `medium`, the same `total_env_steps` as the main grid, `SENSITIVITY_SEEDS = [0, 1, 2]`, one parameter varied at a time, the others at their frozen base values | one-at-a-time around frozen values is the cheapest design that shows which hyperparameter matters |
 | sensitivity grid (`SENSITIVITY_GRID`), **relative to the base value** | learning rate: base x1/3, x1, x3 (both algorithms); DDQN `eps_decay_fraction`: base -0.2, base, base +0.2; PPO `clip_range`: base -0.1, base, base +0.1. `gamma` is not varied (>= 0.99 is required, little effect on 30-step episodes) | the base is in the grid by construction, so the grid follows whatever base the owner chooses and whatever `total_env_steps` the team decides. A value outside its valid range (`eps_decay_fraction` in (0, 1], `clip_range` in (0, 1)) raises instead of being clipped: the `eps_decay_fraction` base must lie in (0.2, 0.8], the `clip_range` base in (0.1, 0.9). 4 non-base settings x 3 seeds = 12 runs per algorithm, 24 in total (`expand_sensitivity_grid`) |
-| DDQN epsilon decay | `eps_decay_fraction` (placeholder base 0.3) of `total_env_steps`, linear from `eps_start` to `eps_end` | a fraction instead of absolute steps, so the schedule and its sensitivity grid follow the budget. Resolved to `eps_decay_steps = round(fraction x total_env_steps)` at run start (`DDQNConfig.eps_decay_steps`) and stored in `run_meta.json` under `resolved` (PPO: `rollout_size`) |
+| DDQN epsilon decay | `eps_decay_fraction` (base 0.3, decided by tuning) of `total_env_steps`, linear from `eps_start` to `eps_end` | a fraction instead of absolute steps, so the schedule and its sensitivity grid follow the budget. Resolved to `eps_decay_steps = round(fraction x total_env_steps)` at run start (`DDQNConfig.eps_decay_steps`) and stored in `run_meta.json` under `resolved` (PPO: `rollout_size`) |
 | sensitivity base point | NOT re-run: it is the main-grid run with reward `balanced`, seeds 0, 1, 2, variant `main` | saves 6 runs per algorithm. Only valid if the non-varied hyperparameters, the budget and the env are identical, so `check_sensitivity_run` (run at the start of a sensitivity run when the main run exists, and by `check_sensitivity_runs` before a table is built) fails otherwise |
 | video milestones | `milestone_fractions = (0.1, 0.25, 0.5)`; the final checkpoint `final.pt` is always kept | early / middle / final behaviour of the same run |
 | video episodes | candidate `TEST_SEEDS` episodes shared by both algorithms, from the final models' `main` test results (`common.failure_cases.video_episode_seeds`): both crashed, both completed and the two disagreement cases (only DDQN / only PPO crashed); the report video uses training seed 0 of each reward only (rule in `docs/evaluation_protocol.md` section 11) | identical starting situations make the two algorithms (and early / middle / final checkpoints) directly comparable; one training seed keeps the video short |
@@ -146,9 +146,9 @@ the SB3 calibration (next section); no shared item is open any more. Everything 
 
 ### Sensitivity runs for the current bases
 
-The absolute values depend on the base values and on `total_env_steps` (here the DDQN placeholder bases lr 5e-4,
-`eps_decay_fraction` 0.3, the PPO bases decided by tuning lr 3e-4, `clip_range` 0.2, and the frozen `total_env_steps` 300,000; the PPO rows are
-final, the DDQN rows change if tuning changes the DDQN bases); `expand_sensitivity_grid()` recomputes them
+The absolute values depend on the base values and on `total_env_steps` (here the bases decided by tuning: DDQN lr 5e-4,
+`eps_decay_fraction` 0.3, PPO lr 3e-4, `clip_range` 0.2, and the frozen `total_env_steps` 300,000; all rows are final: DDQN tuning kept
+both DDQN bases); `expand_sensitivity_grid()` recomputes them
 and `resolve_hyperparameters` resolves `eps_decay_fraction` to env steps (the base 0.3 is 90,000 steps; tested in `tests/test_frozen_values.py`). Every
 setting runs with seeds 0, 1, 2 (reward `balanced`, density `medium`), 3 runs per setting; the base setting is the main-grid run.
 
@@ -227,6 +227,27 @@ tuned and are not part of the sensitivity grid.
 | `policy_loss` | `"clip"` (PPO-Clip, report `eq:ppo-clip`) for the main grid, tuning and sensitivity runs; `"kl"` (adaptive KL penalty) only for the supplementary run `supp-ppo-kl` | PPO-Clip is the variant the assignment and the literature treat as standard PPO; PPO-KL is the alternative trust-region mechanism of the same paper, run as a separate variant (report section 3.3) |
 | `kl_target` (d_targ) | 0.01 | the middle value of the three tried in the PPO paper (Schulman et al. 2017, Table 1: 0.003, 0.01, 0.03; adaptive KL scored 0.68, 0.74, 0.71) |
 | `kl_beta_init` | 1.0 | the PPO paper's initial value ("beta was initialized at 1", Table 1 caption); the paper notes the initial value "is not important in practice because the algorithm quickly adjusts it" (section 4) |
+
+### DDQN hyperparameters decided by tuning (2026-11-29)
+
+DDQN tuning is finished (4 of 4 configurations, seed 99, reward `balanced`, commit `4529913`; table and notes in `docs/tuning_log.md`).
+`select_tuning_config` chose `target2000`, i.e. the former defaults with `target_update_interval = 2,000`. Its whole hyperparameter set
+(from the run's `run_meta.json`) is now the plain default of `DDQNConfig` (owner: DDQN; `common/train_config.py`), with no DDQN placeholder
+left; pinned by `tests/test_frozen_values.py::test_ddqn_defaults_are_frozen_after_tuning`. These values are frozen for the main grid and the
+sensitivity runs; a change is reported as a deviation.
+
+| Setting | Value | How it was decided |
+|---|---|---|
+| `target_update_interval` | 2,000 env steps | varied in tuning: 500 (criterion 8.67), 2,000 (9.65, chosen) |
+| `gradient_steps` | 1 | varied in tuning: 2 (9.28) was not chosen |
+| `lr` | 5e-4 | varied in tuning: 1e-4 (3.45) was not chosen; base of the lr sensitivity grid (1.66667e-4 / 1.5e-3) |
+| `eps_decay_fraction` | 0.3 (90,000 env steps) | tuning default, not varied; base of the eps sensitivity grid (0.1 / 0.5) |
+| `buffer_size`, `batch_size`, `learning_starts`, `train_freq`, `tau`, `eps_start`, `eps_end`, `max_grad_norm` | 50,000, 64, 1,000, 1, 1.0, 1.0, 0.05, 10 | tuning defaults, not varied |
+
+Every tuning configuration drove fast (about 29 m/s); the chosen one reached both `TARGET_PERFORMANCE` levels at 24,000 env steps and ended
+at a crash rate of 0.12 over the last 3 validation points, but with a high near-miss rate (0.57). This is the opposite mode to PPO's tuning
+(about 21 m/s, 0 crashes). The margin over `gradsteps2` (9.65 vs 9.28) is within the noise of one seed and 20 validation episodes; the rule
+decides, as pre-registered.
 
 ### PPO hyperparameters decided by tuning (2026-11-28)
 

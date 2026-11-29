@@ -39,10 +39,33 @@ Copy the chosen configuration's values into the algorithm's defaults in `common/
 
 | Algorithm | Config name | Overridden keys | Criterion value | crash_rate | Chosen |
 |---|---|---|---:|---:|---|
-| ddqn | default | (none) |  |  |  |
-| ddqn |  |  |  |  |  |
-| ddqn |  |  |  |  |  |
-| ddqn |  |  |  |  |  |
+| ddqn | default | (none) | 8.6654 | 0.15 | no |
+| ddqn | gradsteps2 | `gradient_steps=2` | 9.2821 | 0.13 | no |
+| ddqn | lr1e-4 | `lr=0.0001` | 3.4473 | 0.38 | no |
+| ddqn | target2000 | `target_update_interval=2000` | 9.6546 | 0.12 | yes |
+
+DDQN notes. Rows in the order of `tuning_table(load_tuning_val_logs("ddqn"))`; `select_tuning_config` → `target2000`. All four runs: commit
+`4529913` (`dirty: false`), seed 99, reward `balanced`, density `medium`, frozen budget (300,000 / 12,000 / 20), `--workers 1`, no resume,
+4 of 4 configurations used. Selected configuration = the defaults with `target_update_interval = 2000`; its full hyperparameter set is now the
+default of `DDQNConfig` (`common/train_config.py`), no DDQN placeholder left. The three variations were chosen to change one key each, all aimed
+at steadier learning (smaller steps, a slower-moving target, more updates per transition).
+
+- Dates. All four ran in parallel on 2026-11-29 (started 10:01, 10:03, 10:05, 10:07 local time, UTC+1; finished 13:10-13:44), 4 simulator
+  processes on the DDQN machine (Intel Core i7-12700H, 20 logical cores, scaling in `docs/performance_analysis.md` C5). Wall time 3.1-3.6 h,
+  23.9-27.8 env steps/s per run (`gradsteps2` is the slowest: twice the updates). The start-up benchmarks after the first one were not quiet
+  (the earlier runs were already training). Wall time does not affect the result.
+- Behaviour (mean of the last 3 validation points): all four drive fast, 29.2-29.5 m/s, with 5-6 lane changes per episode.
+  - `target2000`: crash rate 0.12, completion 0.88, near-miss rate 0.57, rightmost-lane share 0.54.
+  - `gradsteps2`: crash rate 0.13, completion 0.87, near-miss rate 0.73, rightmost-lane share 0.50.
+  - `default`: crash rate 0.15, completion 0.85, near-miss rate 0.70, rightmost-lane share 0.45.
+  - `lr1e-4`: crash rate 0.38, completion 0.62, near-miss rate 0.37, rightmost-lane share 0.32; learns slowest.
+- Target levels (first of 3 consecutive validation points, `steps_to_threshold`): `target2000` and `gradsteps2` reach both `beats_idle` and
+  `strong` at 24,000 env steps, `default` at 84,000, `lr1e-4` at 132,000 (`beats_idle`) and 216,000 (`strong`). Plateau of `return_balanced`
+  (`steps_to_plateau`, none censored): `target2000` 132,000, `gradsteps2` 156,000, `lr1e-4` 168,000, `default` 228,000.
+- Gradient updates (`timing.n_updates`): 299,001 for three runs, 598,002 for `gradsteps2`; samples (`n_gradient_samples`) 19.1 M / 38.3 M.
+- The margin of `target2000` over `gradsteps2` (9.65 vs 9.28) is within the noise of one seed and 20 episodes (one episode moves the crash rate
+  by 0.05); the pre-registered rule decides. Compared with PPO tuning (about 21 m/s, 0 crashes, no target level), DDQN tuning ended in the
+  opposite mode: fast, with some crashes and many near misses.
 
 ## PPO
 

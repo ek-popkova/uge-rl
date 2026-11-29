@@ -165,23 +165,28 @@ def _check_common(cfg: Any) -> None:
 
 @dataclass(frozen=True)
 class DDQNConfig(_ConfigBase):
-    """Double DQN hyperparameters."""
+    """Double DQN hyperparameters.
 
-    lr: float = _ph(5e-4)  # PLACEHOLDER: decide before training
+    The algorithm-specific values are the configuration chosen by tuning (``tune-target2000``, ``docs/tuning_log.md``):
+    ``target_update_interval`` was varied and selected, ``lr`` and ``gradient_steps`` were varied and kept, the others are
+    the tuning defaults.
+    """
+
+    lr: float = 5e-4  # decided by tuning (docs/tuning_log.md): 1e-4 was tried and not chosen; base of the lr sensitivity grid
     gamma: float = 0.99  # decided (shared, >= MIN_GAMMA)
-    buffer_size: int = _ph(50_000)  # PLACEHOLDER: decide before training
-    batch_size: int = _ph(64)  # PLACEHOLDER: decide before training
-    learning_starts: int = _ph(1_000)  # PLACEHOLDER: decide before training (env steps before the first update)
-    train_freq: int = _ph(1)  # PLACEHOLDER: decide before training (env steps between update rounds)
-    gradient_steps: int = _ph(1)  # PLACEHOLDER: decide before training (gradient steps per update round)
-    target_update_interval: int = _ph(500)  # PLACEHOLDER: decide before training (env steps)
-    tau: float = _ph(1.0)  # PLACEHOLDER: decide before training (1.0 = hard copy, < 1 = Polyak averaging)
-    eps_start: float = _ph(1.0)  # PLACEHOLDER: decide before training
-    eps_end: float = _ph(0.05)  # PLACEHOLDER: decide before training
+    buffer_size: int = 50_000  # decided: tuning default, not varied
+    batch_size: int = 64  # decided: tuning default, not varied
+    learning_starts: int = 1_000  # decided: tuning default, not varied (env steps before the first update)
+    train_freq: int = 1  # decided: tuning default, not varied (env steps between update rounds)
+    gradient_steps: int = 1  # decided by tuning (docs/tuning_log.md): 2 was tried and not chosen
+    target_update_interval: int = 2_000  # decided by tuning (docs/tuning_log.md): env steps between target updates
+    tau: float = 1.0  # decided: tuning default, not varied (1.0 = hard copy)
+    eps_start: float = 1.0  # decided: tuning default, not varied
+    eps_end: float = 0.05  # decided: tuning default, not varied
     # Linear epsilon decay from eps_start to eps_end over this FRACTION of total_env_steps (so it follows the budget);
     # resolved to absolute env steps at run start (``eps_decay_steps``) and stored in run_meta.json ("resolved").
-    eps_decay_fraction: float = _ph(0.3)  # PLACEHOLDER: decide before training (in (0, 1])
-    max_grad_norm: float = _ph(10.0)  # PLACEHOLDER: decide before training
+    eps_decay_fraction: float = 0.3  # decided: tuning default, not varied (base of the eps_decay_fraction sensitivity grid)
+    max_grad_norm: float = 10.0  # decided: tuning default, not varied
     hidden_sizes: tuple[int, ...] = (256, 256)  # decided (shared): the Q-network equals the PPO actor
     activation: str = "relu"  # decided (shared)
     obs_flatten: bool = True  # decided (shared): 5x5 Kinematics flattened to 25 features, no extra normalization

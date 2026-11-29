@@ -101,7 +101,7 @@ The scripts in `scripts/pilot/` were left unfixed on purpose because that run ha
 
 ## Experiment tracking
 
-Infrastructure for DDQN and PPO is in place; PPO is implemented (`ppo/`) and tuned (defaults frozen, `docs/tuning_log.md`), DDQN is still a stub. A training run is
+Infrastructure for DDQN and PPO is in place; both algorithms are implemented (`ddqn/`, `ppo/`) and tuned (defaults frozen, `docs/tuning_log.md`). A training run is
 `common.training.TrainingRun` + an algorithm `Trainer` (`ddqn/train.py`, `ppo/train.py`); the harness
 writes every number needed for the report, identically for both algorithms. Details: `README.md`
 (Training), `docs/evaluation_protocol.md` (sections 5, 7, 9, 11).
@@ -193,14 +193,13 @@ No shared item is left: the budget and the target values were frozen after the S
 unreachable for every scripted baseline (`test_no_scripted_baseline_meets_target_performance`); re-run that test after any edit
 of `common/config.py`.
 
-Only the DDQN algorithm-specific hyperparameters below remain. They are still PLACEHOLDERs (`# PLACEHOLDER: decide before training`):
-a conventional value that only keeps the code runnable, not a tuned one. The harness prints `placeholders_in_use` at start and
-stores it in `run_meta.json`. The owner chooses them during tuning within the tuning budget above and then replaces `_ph(...)`
-by a plain default in `common/train_config.py`. The PPO values are decided (tuning finished, row below):
+No placeholder is left: both algorithms finished tuning and their algorithm-specific values are plain defaults in
+`common/train_config.py` (rows below). The harness still prints `placeholders_in_use` at start and stores it in `run_meta.json`;
+it is empty for every main-grid run. The `_ph(...)` mechanism stays for any value added later:
 
 | Item | Where | What it affects |
 |---|---|---|
-| DDQN: `lr, buffer_size, batch_size, learning_starts, train_freq, gradient_steps, target_update_interval, tau, eps_start, eps_end, eps_decay_fraction (0.3), max_grad_norm` | `DDQNConfig` | final performance and stability. `lr` and `eps_decay_fraction` are the bases of their sensitivity grids (eps base must stay in (0.2, 0.8]) |
+| DDQN: **DECIDED by tuning** (`docs/tuning_log.md`, chosen `tune-target2000`; no DDQN placeholder left, pinned by `tests/test_frozen_values.py::test_ddqn_defaults_are_frozen_after_tuning`): `lr = 5e-4`, `buffer_size = 50,000`, `batch_size = 64`, `learning_starts = 1,000`, `train_freq = 1`, `gradient_steps = 1`, `target_update_interval = 2,000`, `tau = 1.0`, `eps_start = 1.0`, `eps_end = 0.05`, `eps_decay_fraction = 0.3` (90,000 steps), `max_grad_norm = 10` | `DDQNConfig` | frozen like the shared decisions: a change is reported as a deviation. `lr` 5e-4 and `eps_decay_fraction` 0.3 are the bases of their sensitivity grids (DDQN: lr 1.66667e-4 / 1.5e-3, eps 0.1 / 0.5). All four tuning configurations drove at about 29 m/s; the chosen one reached both target levels at 24,000 env steps |
 | PPO: **DECIDED by tuning** (`docs/tuning_log.md`, chosen `tune-nsteps500`; no PPO placeholder left, pinned by `tests/test_frozen_values.py::test_ppo_defaults_are_frozen_after_tuning`): `lr = 3e-4`, `gae_lambda = 0.95`, `clip_range = 0.2`, `n_envs = 4`, `n_steps = 500` (rollout 2,000), `n_epochs = 10`, `minibatch_size = 100`, `ent_coef = 0.01`, `vf_coef = 0.5`, `max_grad_norm = 0.5`, `target_kl = None`; also decided: `policy_loss = "clip"` (`"kl"` for the PPO-KL variant), `kl_target = 0.01`, `kl_beta_init = 1.0` | `PPOConfig` | frozen like the shared decisions: a change is reported as a deviation. The rollout `n_envs * n_steps` = 2,000 divides 300,000 and 12,000 (`check_budget_matches_rollout`). `lr` 3e-4 and `clip_range` 0.2 are the bases of their sensitivity grids (PPO: lr 1e-4 / 9e-4, clip 0.1 / 0.3); `supp-a2c` resolves `minibatch_size` to 2,000. All four tuning configurations drove at about 21 m/s with 0 crashes and reached neither target level |
 
 Runtime implication. Aggregate throughput here is about 140 env steps/s with 8-12 processes (80-180 depending on
@@ -233,7 +232,7 @@ sensitivity and tuning runs need `--force` (or a larger `--max-minutes`).
   `run_meta.json`) as within-algorithm information only; run the quiet benchmarks (`quiet_benchmark_steps_per_s`, `inference`) in a
   quiet process on each machine (runs trained in parallel have disturbed wall times, C8). State the algorithm-by-machine
   confounding in the limitations.
-- [ ] Critical discussion (limitations: 5 Hz fast simulator, one training density, 5 seeds, placeholder-derived hyperparameters).
+- [ ] Critical discussion (limitations: 5 Hz fast simulator, one training density, 5 seeds, hyperparameters tuned on one seed and one reward).
 
 ## Tests: why they exist and when to run them
 
@@ -265,24 +264,27 @@ When:
 
 Still to add when the algorithms are implemented (each needs the real `DDQNTrainer` / `PPOTrainer`):
 
-- [ ] Time-limit handling, for DDQN and PPO: bootstrap from `s'` when `truncated`, value 0 only when `terminated`; test both
+- [x] Time-limit handling, for DDQN and PPO: bootstrap from `s'` when `truncated`, value 0 only when `terminated`; test both
   cases on hand-built transitions (`docs/evaluation_protocol.md` section 1). PPO: done (`tests/test_ppo_core.py`, GAE tests;
-  `tests/test_ppo.py`, `final_obs` on the real vector env); DDQN: open.
-- [ ] Double DQN target `r + gamma * Q_target(s', argmax_a Q_online(s', a))` on a hand-computed example, and that it differs from
+  `tests/test_ppo.py`, `final_obs` on the real vector env); DDQN: done (`tests/test_ddqn_buffer.py`,
+  `tests/test_ddqn_trainer.py`: truncation stored as non-terminal, target bootstraps).
+- [x] Double DQN target `r + gamma * Q_target(s', argmax_a Q_online(s', a))` on a hand-computed example, and that it differs from
   the vanilla DQN max target `r + gamma * max_a Q_target(s', a)`; the target network updates on schedule (`target_update_interval`,
-  `tau`); epsilon follows its schedule; a hand-built batch gives the expected TD loss.
+  `tau`); epsilon follows its schedule; a hand-built batch gives the expected TD loss. Done: `tests/test_ddqn_trainer.py`.
 - [x] GAE on a short hand-computed trajectory, including a truncation in the middle of the rollout (bootstrap from `final_obs`,
   the GAE recursion is cut there) and a terminal state (no bootstrap). Done: `tests/test_ppo_core.py`.
 - [x] PPO clipped objective on a toy case (ratios inside and outside the clip range, both advantage signs), the `approx_kl` /
   `clip_fraction` definitions, and the KL early stop (`n_epochs_done < n_epochs` when `approx_kl` exceeds `target_kl`). Done:
   `tests/test_ppo_core.py`, `tests/test_ppo.py`.
-- [ ] `save` / `load` round trip gives identical actions for a fixed observation batch; `act(obs, deterministic=True)` is
+- [x] `save` / `load` round trip gives identical actions for a fixed observation batch; `act(obs, deterministic=True)` is
   deterministic; parameter count equals `n_parameters()` (DDQN: 73,733 = `build_action_network`; PPO: actor 73,733 + critic 72,705,
   both from `common.networks`); `hidden_sizes` equal for both algorithms (`check_comparable`). PPO: done (`tests/test_ppo.py`);
-  DDQN: open.
-- [ ] The real trainers pass the same harness tests as `RandomTrainer` (files, schemas, resume equals an uninterrupted run,
+  DDQN: done (`tests/test_ddqn_agent.py`).
+- [x] The real trainers pass the same harness tests as `RandomTrainer` (files, schemas, resume equals an uninterrupted run,
   monotonic `env_step`, `--workers 1` equals `--workers 2`: parametrize the existing harness tests over the trainer class), and a run
-  is reproducible for a fixed seed. PPO: done (`tests/test_training.py`, run key `ppo_trainer`); DDQN: open.
-- [ ] `make_eval_agent()` returns a light, picklable `Agent` (no replay or rollout buffer) that `validate()` can send to worker
+  is reproducible for a fixed seed. PPO: done (`tests/test_training.py`, run key `ppo_trainer`); DDQN: done (run key
+  `ddqn_trainer`).
+- [x] `make_eval_agent()` returns a light, picklable `Agent` (no replay or rollout buffer) that `validate()` can send to worker
   processes; `load_agent` in `scripts/record_video.py` loads both agents from `final.pt` and from a milestone checkpoint.
-  PPO: done (`tests/test_ppo.py`, `tests/test_training.py`); DDQN: open.
+  PPO: done (`tests/test_ppo.py`, `tests/test_training.py`); DDQN: done (`tests/test_ddqn_agent.py`,
+  `tests/test_ddqn_trainer.py`).
