@@ -145,6 +145,26 @@ Impact: the 12-worker main sweep ran at the machine's plateau, so it is not the 
 Rule of thumb for this machine: expect at most 3.5-5x; use about 8 workers, and measure.
 Fix: make `--workers` explicit, default to a measured value, never `cpu_count`.
 
+**DDQN machine (measured 2026-11-29, rule 5).** Intel Core i7-12700H (hybrid laptop CPU, 6 P + 8 E cores, 20 logical),
+Windows 11, on AC power, nothing else running. Spawned processes with a start barrier, each one
+`common.train_env.make_train_env("medium", "balanced")` (the training env, with the `EpisodeRecorder`), random actions,
+10 warm-up and 150 timed steps per process, `OMP/MKL/OPENBLAS_NUM_THREADS=1`:
+
+| workers | aggregate steps/s | per process (min-max) | speed-up | efficiency |
+|--------:|------------------:|----------------------:|---------:|-----------:|
+| 1 | 59.2 | 59.2 | 1.0x | 100% |
+| 2 | 116.1 | 57.9-58.1 | 2.0x | 98% |
+| 4 | 207.7 | 51.2-52.4 | 3.5x | 88% |
+| 6 | 295.9 | 47.9-50.1 | 5.0x | 83% |
+| 8 | 349.1 | 40.8-45.4 | 5.9x | 74% |
+| 10 | 371.7 | 35.1-42.1 | 6.3x | 63% |
+| 12 | 381.5 | 29.7-33.4 | 6.4x | 54% |
+
+This machine scales better than the reference one (5.9x at 8 instead of 3.5x), but it also flattens after 8: 8 to 12
+processes add 9% in total while each process slows by about 30%. The agreed limit of 8 busy simulator processes therefore
+stays unchanged on the DDQN machine (no deviation). Single-process speed here varied from 25 to 59 steps/s between
+sessions on the same day (C8), so absolute numbers are not compared across sessions, only the shape of the curve.
+
 ### C5b. Coarse tasks leave workers idle
 
 - Extra sweep (`exp1_density.py:154`, `--extra-grid`): 16 tasks (config x 3 policies x
