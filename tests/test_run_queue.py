@@ -109,12 +109,14 @@ def test_queue_respects_slots_stagger_skip_and_deadline(tmp_path, monkeypatch):
     monkeypatch.setattr(rq.Queue, "start", lambda self, run, action: (started.append((run.name, action)),
                                                                       self.running.__setitem__(run.name, (run, FakeProc(), 0.0))))
     q = rq.Queue(runs, tmp_path, max_parallel=1, stagger_s=0, deadline=None, log_path=tmp_path / "queue.log")
+    q.count_busy = lambda: 0  # no look at the real process list
     q.run(poll_s=0)
     assert started == [(runs[1].name, rq.RESUME), (runs[2].name, rq.FRESH), (runs[3].name, rq.FRESH)]
     assert set(q.exit_codes) == {r.name for r in runs[1:]} and not q.running
 
     started.clear()
     q = rq.Queue(runs[2:], tmp_path, 8, 0, dt.datetime.now() - dt.timedelta(seconds=1), tmp_path / "queue2.log")
+    q.count_busy = lambda: 0
     q.run(poll_s=0)
     assert started == []  # past --no-start-after: nothing new starts
     assert "past --no-start-after" in (tmp_path / "queue2.log").read_text()
@@ -128,3 +130,30 @@ def test_lock_refuses_a_second_live_queue(tmp_path):
         rq.acquire_lock(lock)  # this process is alive
     lock.write_text("not a pid")
     rq.acquire_lock(lock)  # a stale / garbled lock is taken over
+
+
+def test_leaf_process_count_counts_each_run_once():
+    rows = [
+        (10, 1, "python -m scripts.run_queue --plan main"),  # the queue itself is not a run
+        (20, 10, "C:/venv/python.exe -m ppo.train --reward balanced"),  # venv launcher ...
+        (21, 20, "C:/base/python.exe -m ppo.train --reward balanced"),  # ... and its real interpreter: one run
+        (30, 1, "python -m ppo.train --reward safety --seed 1"),  # a run whose launcher is gone
+        (40, 1, "python -m pytest"),
+    ]
+    assert rq.count_leaf_train_processes(rows) == 2
+    assert rq.count_leaf_train_processes([]) == 0
+
+
+def test_slots_count_runs_of_an_earlier_queue(tmp_path, monkeypatch):
+    runs = rq.plan_main()[:2]
+    started: list[str] = []
+    monkeypatch.setattr(rq.Queue, "start", lambda self, run, action: started.append(run.name))
+    # 6 foreign runs occupy all 6 slots: nothing starts, and the deadline ends the wait
+    q = rq.Queue(runs, tmp_path, 6, 0, dt.datetime.now() + dt.timedelta(seconds=0.3), tmp_path / "q.log")
+    q.count_busy = lambda: 6
+    q.run(poll_s=0.05)
+    assert started == []
+    q = rq.Queue(runs, tmp_path, 6, 0, None, tmp_path / "q2.log")
+    q.count_busy = lambda: 5  # one slot free: the first run starts; the fake start adds no process, so the second follows
+    q.run(poll_s=0.05)
+    assert started == [r.name for r in runs]

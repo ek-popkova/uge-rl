@@ -22,6 +22,9 @@ Each run is a child process ``python -m ppo.train <run args> --workers 1 --force
 ``results/_launch/<plan>/<run>.{out,err}.log``; every start / finish / exit code to ``results/_launch/queue_<date>.log``.
 A run that exits non-zero is logged and not retried in the same session.
 
+Slots count every ``ppo.train`` / ``ddqn.train`` process on the machine, also runs of an earlier queue that was stopped
+while its children kept going (their directories are written recently, so they are not started twice).
+
 ``--no-start-after HH:MM`` is the next local time HH:MM after the queue starts; no new run starts after it, running ones
 continue and the queue waits for them (so ``queue.lock`` is held until the last child has exited, which keeps a second
 queue from starting the same runs). ``--detach`` re-launches the queue as a background process that survives the end of
@@ -183,6 +186,38 @@ def pid_alive(pid: int) -> bool:
     return True
 
 
+def count_leaf_train_processes(rows: Sequence[tuple[int, int, str]]) -> int:
+    """Busy simulator processes among ``rows`` = (pid, parent pid, command line): the ``ppo.train`` / ``ddqn.train`` leaves.
+
+    On Windows a venv python is a launcher that starts the real interpreter with the same command line, so one run shows as
+    two matching processes (parent and child); only the one without a matching child counts.
+    """
+    matching = {pid: ppid for pid, ppid, cmd in rows if "ppo.train" in cmd or "ddqn.train" in cmd}
+    parents = set(matching.values())
+    return sum(1 for pid in matching if pid not in parents)
+
+
+def busy_train_processes() -> int:
+    """Number of training runs currently stepping an env on this machine (0 if the process list cannot be read)."""
+    try:
+        if os.name == "nt":
+            ps = ("Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
+                  "ForEach-Object { \"$($_.ProcessId)|$($_.ParentProcessId)|$($_.CommandLine)\" }")
+            text = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True,
+                                  timeout=60).stdout
+        else:
+            text = subprocess.run(["ps", "-eo", "pid=,ppid=,args="], capture_output=True, text=True, timeout=60).stdout
+            text = "\n".join("|".join(line.split(None, 2)) for line in text.splitlines())
+        rows = []
+        for line in text.splitlines():
+            parts = line.strip().split("|", 2)
+            if len(parts) == 3 and parts[0].isdigit() and parts[1].isdigit():
+                rows.append((int(parts[0]), int(parts[1]), parts[2]))
+        return count_leaf_train_processes(rows)
+    except (OSError, subprocess.SubprocessError):
+        return 0
+
+
 def acquire_lock(lock: Path) -> None:
     """One queue at a time: the lock names the queue's PID and is held until its last child has exited."""
     lock.parent.mkdir(parents=True, exist_ok=True)
@@ -207,6 +242,8 @@ class Queue:
         self.deadline, self.log_path = deadline, log_path
         self.running: dict[str, tuple[QueuedRun, subprocess.Popen, float]] = {}
         self.exit_codes: dict[str, int] = {}
+        self.count_busy: Callable[[], int] = busy_train_processes  # training runs on this machine, also not ours
+        self._busy_checked, self._busy = -1e18, 0
 
     def log(self, message: str) -> None:
         line = f"{dt.datetime.now():%Y-%m-%d %H:%M:%S}  {message}"
@@ -233,7 +270,15 @@ class Queue:
             proc = subprocess.Popen(child_command(run, action), stdout=out, stderr=err, stdin=subprocess.DEVNULL,
                                     env=env, cwd=Path(__file__).resolve().parents[1], creationflags=flags)
         self.running[run.name] = (run, proc, time.time())
+        self._busy_checked = -1e18  # re-count: the new process may not be in the last count yet
+        self._busy = max(self._busy, len(self.running))
         self.log(f"start  {run.name} [{action}] pid={proc.pid} ({len(self.running)}/{self.max_parallel} running)")
+
+    def busy(self) -> int:
+        """Busy simulator processes: ours, or more if runs of an earlier queue still go (checked at most every 30 s)."""
+        if time.time() - self._busy_checked >= 30:
+            self._busy, self._busy_checked = self.count_busy(), time.time()
+        return max(len(self.running), self._busy)
 
     def past_deadline(self) -> bool:
         return self.deadline is not None and dt.datetime.now() >= self.deadline
@@ -255,7 +300,7 @@ class Queue:
                 if self.past_deadline():
                     self.log(f"past --no-start-after: no new runs; {len(self.running)} still running")
                     return self.drain(poll_s)
-                if len(self.running) < self.max_parallel and time.time() - last_start >= self.stagger_s:
+                if self.busy() < self.max_parallel and time.time() - last_start >= self.stagger_s:
                     break
                 time.sleep(poll_s)
             self.start(run, action)
