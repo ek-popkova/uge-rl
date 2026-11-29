@@ -64,7 +64,7 @@ validation episodes 20000--20019, test episodes 10000--10099.
     \toprule
     Parameter & Symbol & \ddqn{} & \ppo{} \\
     \midrule
-    Learning rate        & $\alpha$ & \todo{$5\cdot10^{-4}$ or $10^{-4}$} & -- \\
+    Learning rate        & $\alpha$ & $5\cdot10^{-4}$ & -- \\
     Discount factor      & $\gam$   & 0.99 & 0.99 \\
     Batch size           & $B$      & 64 & -- \\
     Network architecture &          & $25 \to 256 \to 256 \to 5$, ReLU & same actor + critic \\
@@ -76,8 +76,8 @@ validation episodes 20000--20019, test episodes 10000--10099.
     Replay buffer size   & $N$      & 50,000 & n/a \\
     Learning starts      & $n_{\mathrm{start}}$ & 1,000 steps & n/a \\
     Update frequency     & $n_{\mathrm{freq}}$ & every env step & n/a \\
-    Gradient steps per update & $n_{\mathrm{grad}}$ & \todo{1 or 2} & n/a \\
-    Target update        & $C$ / $\tau$ & \todo{500 or 2,000} steps, $\tau = 1$ & n/a \\
+    Gradient steps per update & $n_{\mathrm{grad}}$ & 1 & n/a \\
+    Target update        & $C$ / $\tau$ & every 2,000 steps, $\tau = 1$ & n/a \\
     $\varepsilon$-schedule & $f_\varepsilon$ & $1.0 \to 0.05$ over 30\% of the steps & n/a \\
     \midrule
     Rollout length       &          & n/a & -- \\
@@ -88,5 +88,7 @@ validation episodes 20000--20019, test episodes 10000--10099.
     \bottomrule
   \end{tabular}
 \end{table}
-\ddqn{}: tuning varied only $\alpha$, $C$ and $n_{\mathrm{grad}}$ (\cref{sec:hp-selection}); every other value is the
-default of \code{DDQNConfig} in \code{common/train\_config.py}. \todo{\ppo{} column: fill in from \code{PPOConfig}.}
+\ddqn{}: tuning varied only $\alpha$ ($10^{-4}$), $C$ (2,000) and $n_{\mathrm{grad}}$ (2), one at a time around the
+defaults; the rule of \cref{sec:hp-selection} selected $C = 2{,}000$ and kept the other two (mean balanced return over the
+last three validation points: 9.65 for $C = 2{,}000$, 9.28 for $n_{\mathrm{grad}} = 2$, 8.67 for the defaults, 3.45 for
+$\alpha = 10^{-4}$). Every value is the default of \code{DDQNConfig} in \code{common/train\_config.py}. \todo{\ppo{} column: fill in from \code{PPOConfig}.}
