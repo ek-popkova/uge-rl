@@ -51,6 +51,7 @@ from common.train_logging import (
     read_logs,
 )
 from common.training import SimulatedInterrupt, TrainingRun, resolve_setup
+from ddqn.agent import DDQNAgent
 from ddqn.train import DDQNTrainer
 from ppo.agent import PPOAgent
 from ppo.train import PPOTrainer
@@ -68,16 +69,24 @@ DDQN_ARGS = ["--total-steps", str(TOTAL), "--val-every", "40", "--val-episodes",
 PPO_ARGS = ["--set", "n_envs=2", "--set", "n_steps=10", "--set", "minibatch_size=10", "--total-steps", str(TOTAL),
             "--val-every", "40", "--val-episodes", "2", "--checkpoint-every", "40", "--update-log-every", "1"]
 ALGO_ARGS = {"ddqn": DDQN_ARGS, "ppo": PPO_ARGS}
+# The real DDQN trainer must learn within 80 steps: first gradient step at env step 10 on batches of 8 (train_freq 1)
+DDQN_TRAINER_LEARNING_STARTS, DDQN_TRAINER_BATCH = 10, 8
+EXTRA_ARGS = {"ddqn_trainer": ["--set", f"learning_starts={DDQN_TRAINER_LEARNING_STARTS}",
+                               "--set", f"batch_size={DDQN_TRAINER_BATCH}"]}
 # The end-to-end runs: key -> (algorithm, trainer). "ddqn" / "ppo" exercise the harness with the RandomTrainer test
-# double; "ppo_trainer" runs the real PPOTrainer through the same harness and the same tests (CLAUDE.md test checklist).
-RUNS = {"ddqn": ("ddqn", RandomTrainer), "ppo": ("ppo", RandomTrainer), "ppo_trainer": ("ppo", PPOTrainer)}
-N_PARAMETERS = {"ddqn": 4, "ppo": 4, "ppo_trainer": 73_733 + 72_705}  # RandomTrainer fakes 4 parameters
+# double; "ddqn_trainer" / "ppo_trainer" run the real DDQNTrainer / PPOTrainer through the same harness and the same
+# tests (CLAUDE.md test checklist).
+RUNS = {"ddqn": ("ddqn", RandomTrainer), "ppo": ("ppo", RandomTrainer), "ddqn_trainer": ("ddqn", DDQNTrainer),
+        "ppo_trainer": ("ppo", PPOTrainer)}
+N_PARAMETERS = {"ddqn": 4, "ppo": 4, "ddqn_trainer": 73_733, "ppo_trainer": 73_733 + 72_705}  # RandomTrainer fakes 4
+# real DDQN: one gradient step per env step from learning_starts to TOTAL
+DDQN_TRAINER_UPDATES = TOTAL - DDQN_TRAINER_LEARNING_STARTS + 1
 
 
 def run_harness(root, key, *, workers=1, benchmark_steps=0, interrupt=None, resume=False, extra=()):
     algo, trainer_cls = RUNS[key]
     argv = ["--reward", "balanced", "--seed", "0", "--out-dir", str(root), "--workers", str(workers),
-            "--benchmark-steps", str(benchmark_steps), *ALGO_ARGS[algo], *extra]
+            "--benchmark-steps", str(benchmark_steps), *ALGO_ARGS[algo], *EXTRA_ARGS.get(key, []), *extra]
     if resume:
         argv.append("--resume")
     setup = resolve_setup(algo, argv)
@@ -104,6 +113,7 @@ def runs(tmp_path_factory):
     out = {
         "ddqn": run_harness(root / "ddqn", "ddqn", benchmark_steps=20),
         "ppo": run_harness(root / "ppo", "ppo"),
+        "ddqn_trainer": run_harness(root / "ddqn_trainer", "ddqn_trainer"),
         "ppo_trainer": run_harness(root / "ppo_trainer", "ppo_trainer"),
     }
     return out
@@ -134,7 +144,7 @@ def test_all_files_exist_with_the_right_schema(runs, key):
         assert len(logs["update"]) == TOTAL // 20 and logs["update"]["updates_in_row"].eq(PPO_STEPS_PER_ROLLOUT).all()
         assert list(logs["update"]["update_idx"]) == [PPO_STEPS_PER_ROLLOUT * (i + 1) for i in range(TOTAL // 20)]
     else:
-        reported = UPDATE_ALGO_METRICS[algo]  # RandomTrainer reports every metric
+        reported = UPDATE_ALGO_METRICS[algo]  # RandomTrainer and DDQNTrainer report every metric
     assert not logs["update"][reported].isna().any().any()
 
 
@@ -161,7 +171,12 @@ def test_env_step_is_the_monotonic_x_axis(runs, key):
         assert list(logs["update"]["env_step"]) == [20, 40, 60, 80]  # one update per rollout of 2 x 10
     else:
         assert set(train["vec_env"]) == {0} and list(val["env_step"]) == [40, 80]
-        assert len(logs["update"]) == (TOTAL // 10) // 2 and logs["update"]["updates_in_row"].eq(2).all()
+        upd = logs["update"]
+        if key == "ddqn_trainer":  # one gradient step per env step from learning_starts; K = 2 calls per row
+            assert upd["env_step"].min() > DDQN_TRAINER_LEARNING_STARTS and upd["updates_in_row"].le(2).all()
+            assert upd["updates_in_row"].sum() == DDQN_TRAINER_UPDATES == upd["update_idx"].iloc[-1]
+        else:
+            assert len(upd) == (TOTAL // 10) // 2 and upd["updates_in_row"].eq(2).all()
 
 
 @pytest.mark.slow
@@ -176,8 +191,11 @@ def test_run_meta_has_every_field(runs, key):
     ident = meta["identity"]
     assert ident["algorithm"] == algo and ident["train_reward"] == "balanced" and ident["train_density"] == "medium"
     assert ident["seed"] == 0
-    assert ident["variant"] == ("main" if algo == "ddqn" else "minibatch_size=10,n_envs=2,n_steps=10")
-    assert ident["overridden_keys"] == ([] if algo == "ddqn" else ["minibatch_size", "n_envs", "n_steps"])
+    variant, overridden = {
+        "ddqn": ("main", []),
+        "ddqn_trainer": ("batch_size=8,learning_starts=10", ["batch_size", "learning_starts"]),
+    }.get(key, ("minibatch_size=10,n_envs=2,n_steps=10", ["minibatch_size", "n_envs", "n_steps"]))
+    assert ident["variant"] == variant and ident["overridden_keys"] == overridden
     cfg_cls = DDQNConfig if algo == "ddqn" else PPOConfig
     assert cfg_cls.from_dict(meta["hyperparameters"]).to_dict() == meta["hyperparameters"]
     assert meta["budget"]["total_env_steps"] == TOTAL and set(meta["budget_overrides"]) >= {"total_env_steps"}
@@ -206,11 +224,14 @@ def test_run_meta_has_every_field(runs, key):
     if algo == "ppo":  # 4 rollouts x 20 Adam steps; each epoch processes the 20 transitions of a rollout once
         assert t["n_updates"] == (TOTAL // 20) * PPO_STEPS_PER_ROLLOUT
         assert t["n_gradient_samples"] == (TOTAL // 20) * PPOConfig().n_epochs * 20
-    else:  # RandomTrainer's fake DDQN: one step on one batch per call
-        assert t["n_gradient_samples"] == t["n_updates"] * DDQNConfig().batch_size
-    if key == "ppo_trainer":
+    else:  # DDQN (real and RandomTrainer's fake): one step on one batch per call
+        batch = DDQNConfig.from_dict(meta["hyperparameters"]).batch_size
+        assert t["n_gradient_samples"] == t["n_updates"] * batch
+        if key == "ddqn_trainer":
+            assert t["n_updates"] == DDQN_TRAINER_UPDATES and batch == DDQN_TRAINER_BATCH
+    if key in ("ddqn_trainer", "ppo_trainer"):
         assert t["update_time_s"] > 0
-    if algo == "ddqn":  # the quiet benchmark was requested only for this run
+    if key == "ddqn":  # the quiet benchmark was requested only for this run
         assert t["quiet_benchmark_steps_per_s"] > 0
     assert meta["model"]["n_parameters"] == N_PARAMETERS[key]
     inf = meta["inference"]
@@ -238,10 +259,14 @@ def test_milestone_and_final_checkpoints_are_loadable_agents(runs):
         logits_final = final.actor(torch.as_tensor(obs.reshape(32, 25)))
         logits_early = early.actor(torch.as_tensor(obs.reshape(32, 25)))
     assert not torch.equal(logits_final, logits_early)
+    # the real DDQN run: DDQNAgent files, final and early milestone differ (the Q-network was trained)
+    q_final = DDQNAgent.from_checkpoint(str(runs["ddqn_trainer"] / "final.pt")).q_values(obs)
+    q_early = DDQNAgent.from_checkpoint(str(runs["ddqn_trainer"] / "milestone_10pct.pt")).q_values(obs)
+    assert not np.array_equal(q_final, q_early)
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("key, interrupt", [("ddqn", 50), ("ppo", 60), ("ppo_trainer", 60)])
+@pytest.mark.parametrize("key, interrupt", [("ddqn", 50), ("ppo", 60), ("ddqn_trainer", 50), ("ppo_trainer", 60)])
 def test_resume_reproduces_the_uninterrupted_run(runs, tmp_path, key, interrupt):
     algo = RUNS[key][0]
     with pytest.raises(SimulatedInterrupt):
@@ -267,9 +292,9 @@ def test_resume_reproduces_the_uninterrupted_run(runs, tmp_path, key, interrupt)
 
 
 @pytest.mark.slow
-@pytest.mark.parametrize("key", ["ppo", "ppo_trainer"])
+@pytest.mark.parametrize("key", ["ppo", "ddqn_trainer", "ppo_trainer"])
 def test_logs_identical_for_one_and_two_workers(runs, tmp_path, key):
-    two = run_harness(tmp_path, key, workers=2)  # AsyncVectorEnv (subprocesses) and a validation pool
+    two = run_harness(tmp_path, key, workers=2)  # PPO: AsyncVectorEnv (subprocesses); both: a validation pool
     assert_same_logs(two, runs[key])
     assert json.loads((two / "run_meta.json").read_text())["reproducibility"]["workers"] == 2
 
@@ -280,6 +305,15 @@ def test_ppo_trainer_is_reproducible_for_a_fixed_seed(runs, tmp_path):
     assert_same_logs(again, runs["ppo_trainer"])
     a = torch.load(again / "final.pt", weights_only=True)["actor_state_dict"]
     b = torch.load(runs["ppo_trainer"] / "final.pt", weights_only=True)["actor_state_dict"]
+    assert all(torch.equal(a[name], b[name]) for name in a)
+
+
+@pytest.mark.slow
+def test_ddqn_trainer_is_reproducible_for_a_fixed_seed(runs, tmp_path):
+    again = run_harness(tmp_path, "ddqn_trainer")
+    assert_same_logs(again, runs["ddqn_trainer"])
+    a = torch.load(again / "final.pt", weights_only=True)["q_net"]
+    b = torch.load(runs["ddqn_trainer"] / "final.pt", weights_only=True)["q_net"]
     assert all(torch.equal(a[name], b[name]) for name in a)
 
 
@@ -317,9 +351,16 @@ def test_existing_run_is_protected_unless_overwrite_or_resume(runs, tmp_path):
 
 
 def test_stub_trainers_raise_before_anything_is_written(tmp_path):
+    # Both real trainers are implemented; the guard itself (check_available runs before anything is written) is kept
+    # with a local stub, so a future algorithm stub cannot leave a half-written run directory.
+    class StubTrainer(RandomTrainer):
+        @classmethod
+        def check_available(cls) -> None:
+            raise NotImplementedError("stub")
+
     setup = resolve_setup("ddqn", ["--out-dir", str(tmp_path), "--benchmark-steps", "0"])
     with pytest.raises(NotImplementedError):
-        TrainingRun(setup, DDQNTrainer, quiet=True).run()
+        TrainingRun(setup, StubTrainer, quiet=True).run()
     assert not any(tmp_path.iterdir())
 
 
@@ -809,8 +850,9 @@ def test_video_script_cli_resolves_seeds_and_registry(tmp_path):
     assert resolve_seeds(p.parse_args(["--algo", "ppo", "--episodes", "2"])) == [10000, 10001]
     with pytest.raises(ValueError):
         resolve_seeds(p.parse_args(["--algo", "ppo", "--seeds", "1", "--from-eval-csv", str(csv)]))
-    with pytest.raises(NotImplementedError):
-        load_agent("ddqn", "final.pt")  # the PPO loader is tested in tests/test_ppo.py
+    # both agents load real checkpoints; the PPO loader is tested in tests/test_ppo.py, DDQN in tests/test_ddqn_agent.py
+    with pytest.raises(FileNotFoundError):
+        load_agent("ddqn", str(tmp_path / "missing.pt"))
     assert load_agent("idle", "").act(None) == ACTION_INDEX["IDLE"]
 
 
