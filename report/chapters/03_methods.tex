@@ -33,21 +33,87 @@ changing lanes to avoid slow traffic.
 \subsection{Double DQN}\label{sec:ddqn}
 
 \paragraph{State of the art.}
-\todo{Draft with verified references: DQN, overestimation bias and Double DQN~\cite{vanhasselt2016ddqn}, extensions (dueling networks, prioritised replay, Rainbow).}
+
+\subparagraph{From Q-learning to DQN.}
+Value-based methods learn the optimal action-value function $\Q^{*}(\state, \action)$ and act greedily with respect
+to it. Q-learning~\cite{watkins1992qlearning} updates a tabular estimate towards the bootstrapped target
+$r_t + \gam \max_{\action'} \Q(\state_{t+1}, \action')$ and converges to $\Q^{*}$ under standard conditions, independently of
+the behaviour policy that generated the data, which makes it off-policy. Replacing the table with a nonlinear function
+approximator removes these guarantees: function approximation, bootstrapping and off-policy learning together form
+the ``deadly triad'' under which value estimates can diverge~\cite[Sec.~11.3]{sutton2018rl}. DQN~\cite{mnih2015dqn}
+made Q-learning with a deep network stable enough to learn 49 Atari games from pixels with two mechanisms. First,
+\emph{experience replay}~\cite{lin1992replay} stores past transitions and trains on uniformly sampled mini-batches,
+which breaks the correlation between consecutive samples and reuses each transition many times. Second, a
+\emph{target network} with parameters $\thetat$, a periodically updated copy of the online network, computes the
+bootstrap target, so that the regression target does not move with every gradient step. DQN also bounded the TD error
+term of the gradient to $[-1, 1]$, which is equivalent to a Huber loss.
+
+\subparagraph{Overestimation and Double Q-learning.}
+The maximum over noisy estimates is biased upwards: even if every $\Q(\state, \action)$ is unbiased, $\E[\max_\action
+\Q(\state, \action)] \ge \max_\action \E[\Q(\state, \action)]$, and bootstrapping propagates this bias through the value
+function~\cite{thrun1993overestimation}. Double Q-learning~\cite{vanhasselt2010double} removes it by decoupling the
+\emph{selection} of the maximizing action from its \emph{evaluation} with two independent estimators. Double
+DQN~\cite{vanhasselt2016ddqn} applies the idea to DQN with almost no extra cost: the online network selects the next
+action and the target network evaluates it (\cref{eq:ddqn-target}). On Atari this reduced the overestimation of DQN
+substantially and improved the scores on most games~\cite{vanhasselt2016ddqn}. The same bias appears in actor-critic
+methods with a learned Q-function, which motivated the clipped double-Q target of TD3~\cite{fujimoto2018td3}.
+
+\subparagraph{Extensions.}
+Several improvements are orthogonal to the Double DQN target. Dueling networks~\cite{wang2016dueling} split the
+Q-network into a state-value and an advantage stream. Prioritized experience replay~\cite{schaul2016per} samples
+transitions in proportion to their TD error and corrects the resulting bias with importance-sampling weights.
+Rainbow~\cite{hessel2018rainbow} combines six extensions (Double Q-learning, prioritized replay, dueling networks,
+multi-step returns, distributional Q-learning and noisy networks for exploration); in its ablation on Atari,
+prioritized replay and multi-step returns contributed the most. We implement none of them: the project compares the
+plain Double DQN update with PPO, and each extension would add hyper-parameters and a confound to the comparison. They
+are candidates for future work (\cref{sec:discussion}).
+
+\subparagraph{Value-based methods on highway tasks.}
+HighwayEnv's discrete meta-actions (\cref{tab:actions}) allow DQN-type methods without discretizing steering or
+throttle~\cite{highway-env,leurent2020thesis}. The study closest to ours, Sun and Yu~\cite{sun2024lanechange}, compares
+Double DQN with PPO on a lane-change task; Dong et al.~\cite{dong2023comprehensive} compare DQN with TRPO on other
+HighwayEnv scenes (\cref{tab:ppo-sota-studies}).
 
 \paragraph{Our implementation.}
-The action-value function $\Q(\state, \action; \theta)$ is a neural network (\todo{architecture}). The TD target is
+The action-value function $\Q(\state, \action; \theta)$ is the shared MLP of \cref{sec:protocol}: the $5 \times 5$
+Kinematics observation flattened to 25 features, two hidden layers of 256 ReLU units and one output per meta-action
+($25 \to 256 \to 256 \to 5$, 73,733 parameters), with PyTorch's default \code{nn.Linear} initialization. The TD target is
 \begin{equation}
   y_t = r_t + \gam\,(1 - d_t)\,\Q\!\bigl(\state_{t+1}, \argmax_{\action'} \Q(\state_{t+1}, \action'; \theta);\, \thetat\bigr),
   \label{eq:ddqn-target}
 \end{equation}
-where $d_t$ marks terminal transitions, and the network minimises
+where $d_t = 1$ only for a true termination (a collision) and $d_t = 0$ after a time-limit truncation, so the value of
+the last state of a truncated episode is still bootstrapped (\cref{sec:termination}). The network minimises
 \begin{equation}
-  \mathcal{L}(\theta) = \E_{(\state_t,\action_t,r_t,\state_{t+1},d_t)\sim\mathcal{D}}\bigl[\ell\bigl(y_t - \Q(\state_t, \action_t; \theta)\bigr)\bigr].
+  \mathcal{L}(\theta) = \E_{(\state_t,\action_t,r_t,\state_{t+1},d_t)\sim\mathcal{D}}\bigl[\ell\bigl(y_t - \Q(\state_t, \action_t; \theta)\bigr)\bigr],
   \label{eq:ddqn-loss}
 \end{equation}
-\todo{Loss $\ell$ (MSE/Huber), replay buffer size and sampling, target network update (hard every $N$ steps
-or soft with $\tau$), $\varepsilon$-greedy schedule, optimiser, gradient clipping.}
+with $\ell$ the Huber loss ($\ell(x) = x^2/2$ for $|x| \le 1$ and $|x| - 1/2$ otherwise). The linear part matters here:
+under the custom rewards a collision costs 15--30 while an ordinary step earns less than 1 (\cref{sec:reward}), and a
+squared loss would let the rare collision transitions dominate the gradient. The training loop is:
+\begin{itemize}
+  \item \textbf{Replay buffer.} A circular buffer $\mathcal{D}$ of the last $N$ transitions
+        $(\state_t, \action_t, r_t, \state_{t+1}, d_t)$, sampled uniformly with replacement in mini-batches of size $B$.
+        The next observation is stored explicitly, because after the end of an episode the next slot of the buffer
+        holds the first observation of a new episode.
+  \item \textbf{Exploration.} $\varepsilon$-greedy with respect to $\Q(\cdot\,;\theta)$; $\varepsilon$ decays linearly
+        from $\varepsilon_{\mathrm{start}}$ to $\varepsilon_{\mathrm{end}}$ over the first fraction $f_\varepsilon$ of the
+        300k-step budget and stays constant afterwards.
+  \item \textbf{Updates.} After $n_{\mathrm{start}}$ environment steps, every $n_{\mathrm{freq}}$ environment steps the
+        network takes $n_{\mathrm{grad}}$ Adam~\cite{kingma2015adam} steps on fresh mini-batches, with the gradient norm
+        clipped at $g_{\max}$.
+  \item \textbf{Target network.} Every $C$ environment steps, $\thetat \leftarrow \tau\,\theta + (1-\tau)\,\thetat$;
+        $\tau = 1$ is the hard copy of DQN, $\tau < 1$ a Polyak average.
+  \item \textbf{Evaluation.} The policy is greedy, $\argmax_\action \Q(\state, \action; \theta)$, with ties broken towards
+        the lowest action index, so a checkpoint always produces the same episodes.
+\end{itemize}
+All randomness of exploration and replay sampling comes from one generator seeded with the run seed, and the network
+initialization from the global seed, so a run is reproducible and a resumed run continues exactly. Besides the loss,
+every update logs the mean squared TD error, the mean and maximum of $\Q$ over the batch (to detect overestimation
+spikes), the mean target and the gradient norm before clipping. The values of $N$, $B$, $\varepsilon_{\mathrm{start}}$,
+$\varepsilon_{\mathrm{end}}$, $f_\varepsilon$, $n_{\mathrm{start}}$, $n_{\mathrm{freq}}$, $n_{\mathrm{grad}}$, $C$, $\tau$,
+$g_{\max}$ and the learning rate are selected by the tuning procedure of \cref{sec:hp-selection} and listed in
+\cref{tab:hyperparameters}.
 
 \subsection{Proximal Policy Optimization}\label{sec:ppo}
 
@@ -271,10 +337,41 @@ $\epsilon_{\mathrm{clip}}$, $\lambda$, $d_{\mathrm{targ}}$, entropy and value co
 optimizer.}
 
 \subsection{Value-based vs.\ policy-based learning}\label{sec:vb-vs-pb}
-\todo{Theoretical comparison, the frame for \cref{sec:res-ddqn-ppo}:}
+The two algorithms differ along four axes, which frame the comparison in \cref{sec:res-ddqn-ppo}; the expected
+trade-offs from the literature are listed at the end of \cref{sec:ppo}. \Cref{tab:vb-vs-pb} summarizes them.
 \begin{itemize}
-  \item \textbf{Off-policy vs.\ on-policy:} \ddqn{} reuses old transitions from a replay buffer; \ppo{} uses each batch for a few epochs and discards it.
-  \item \textbf{Sample efficiency:} expected advantage of off-policy replay.
-  \item \textbf{Stability:} sensitivity to hyper-parameters, bootstrapping and overestimation vs.\ clipped updates.
-  \item \textbf{Policy class:} deterministic greedy policy derived from $\Q$ vs.\ explicit stochastic policy.
+  \item \textbf{Off-policy vs.\ on-policy.} \ddqn{} learns $\Q^{*}$ from transitions generated by any earlier
+        behaviour policy and keeps them in a replay buffer, where each one is sampled many times. \ppo{} improves the
+        policy that collected the current rollout, reuses it for a few epochs and then discards it, because the
+        surrogate objective is only valid close to $\pol_{\theta_{\mathrm{old}}}$.
+  \item \textbf{Sample efficiency.} Replay is expected to make \ddqn{} more sample-efficient, i.e.\ to reach a given
+        performance in fewer environment steps. We measure this directly as environment steps to the two target levels
+        and to the plateau (\cref{sec:metrics}), under the same budget and network for both algorithms.
+  \item \textbf{Stability.} \ddqn{} combines function approximation, bootstrapping and off-policy data, the
+        ``deadly triad''~\cite[Sec.~11.3]{sutton2018rl}, and relies on the target network and the Double target to keep
+        the value estimates stable; we track $\max \Q$ during training to detect overestimation. \ppo{} limits the size
+        of each policy update instead, and its critic is fitted to on-policy returns without a maximization over actions.
+        Stability is compared through the spread over seeds and the sensitivity runs.
+  \item \textbf{Policy class and exploration.} \ddqn{} acts greedily with respect to $\Q$ (deterministic, with
+        $\varepsilon$-greedy exploration on an external schedule); \ppo{} learns an explicit stochastic policy whose
+        exploration shrinks as its entropy falls. Both are evaluated deterministically (\cref{sec:eval-protocol}).
 \end{itemize}
+
+\begin{table}[H]
+  \centering
+  \small
+  \caption{Value-based and policy-based learning as implemented in this work.}
+  \label{tab:vb-vs-pb}
+  \begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.2\linewidth}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+    \toprule
+    & \ddqn{} & \ppo{} \\
+    \midrule
+    What is learned & $\Q(\state, \action)$; policy derived by $\argmax$ & $\pol_\theta(\action \mid \state)$ and a separate critic $V_\phi(\state)$ \\
+    Data & off-policy, replay buffer & on-policy, rollouts discarded after the update \\
+    Target & bootstrapped Double DQN target, \cref{eq:ddqn-target} & GAE advantages and $\lambda$-returns, \cref{eq:gae} \\
+    Stabilizer & target network, Double target, Huber loss & clipped surrogate (or KL penalty), several small epochs \\
+    Exploration & $\varepsilon$-greedy, scheduled & sampling from $\pol_\theta$, entropy bonus \\
+    Trained networks & 1 (73,733 parameters) & 2 (73,733 + 72,705 parameters) \\
+    \bottomrule
+  \end{tabularx}
+\end{table}

@@ -24,8 +24,35 @@ evaluation conditions (\cref{tab:repo}).
   \end{tabularx}
 \end{table}
 
+\paragraph{Software.}
+Python 3.13 with exact versions pinned in \code{requirements-lock.txt} (direct dependencies: gymnasium 1.4.0,
+highway-env 1.12.1, PyTorch 2.15.0 CPU build, NumPy 2.5.5, pandas 3.1.1). Both machines install from the lock file,
+and \code{scripts/check\_env.py} refuses to proceed if any version differs. All computation runs on the CPU.
+
+\paragraph{Hardware.}
+\ddqn{} runs were trained on an Intel Core i7-12700H laptop (20 logical cores, Windows 11), \ppo{} runs on
+\todo{PPO machine}. At most eight simulator processes ran at the same time on each machine; on the \ddqn{} machine
+eight processes gave 5.9 times the throughput of one, and twelve only 9\% more than eight.
+
 \paragraph{Commands.}
-\todo{Exact commands to reproduce each experiment, library versions (\code{requirements.txt}), Python version, seeds, hardware.}
+From the repository root (on Windows the interpreter is \code{.venv\textbackslash Scripts\textbackslash python.exe}):
+\begin{verbatim}
+pip install -r requirements-lock.txt
+python scripts/check_env.py                      # exit 0 = identical versions
+python -m pytest                                 # full test suite
+python -m scripts.eval_baselines --workers 8     # scripted baselines, all conditions
+
+# one training run (main grid: --seed 0..4, all four rewards)
+python -m ddqn.train --reward balanced --seed 0 --force
+python -m ppo.train  --reward balanced --seed 0 --force
+
+# tuning run (seed 99, balanced reward only)
+python -m ddqn.train --reward balanced --seed 99 --variant tune-lr1e-4 \
+    --set lr=0.0001 --force
+\end{verbatim}
+Each run writes its logs, checkpoints and \code{run\_meta.json} (configuration, git commit, library versions, hardware,
+timings) to \code{results/runs/<algo>/<reward>/<variant>/seed<s>/}. Seeds: training 0--4, sensitivity 0--2, tuning 99,
+validation episodes 20000--20019, test episodes 10000--10099.
 
 \section{Hyper-parameters}\label{app:hyperparameters}
 
@@ -37,15 +64,21 @@ evaluation conditions (\cref{tab:repo}).
     \toprule
     Parameter & Symbol & \ddqn{} & \ppo{} \\
     \midrule
-    Learning rate        & $\alpha$ & -- & -- \\
-    Discount factor      & $\gam$   & -- & -- \\
-    Batch size           &          & -- & -- \\
-    Network architecture &          & -- & -- \\
+    Learning rate        & $\alpha$ & \todo{$5\cdot10^{-4}$ or $10^{-4}$} & -- \\
+    Discount factor      & $\gam$   & 0.99 & 0.99 \\
+    Batch size           & $B$      & 64 & -- \\
+    Network architecture &          & $25 \to 256 \to 256 \to 5$, ReLU & same actor + critic \\
+    Optimizer            &          & Adam & -- \\
+    Gradient-norm clip   & $g_{\max}$ & 10 & -- \\
     Training steps       &          & 300k & 300k \\
     \midrule
-    Replay buffer size   &          & -- & n/a \\
-    Target update        & $\tau$ / period & -- & n/a \\
-    $\varepsilon$-schedule &        & -- & n/a \\
+    Loss                 & $\ell$   & Huber & n/a \\
+    Replay buffer size   & $N$      & 50,000 & n/a \\
+    Learning starts      & $n_{\mathrm{start}}$ & 1,000 steps & n/a \\
+    Update frequency     & $n_{\mathrm{freq}}$ & every env step & n/a \\
+    Gradient steps per update & $n_{\mathrm{grad}}$ & \todo{1 or 2} & n/a \\
+    Target update        & $C$ / $\tau$ & \todo{500 or 2,000} steps, $\tau = 1$ & n/a \\
+    $\varepsilon$-schedule & $f_\varepsilon$ & $1.0 \to 0.05$ over 30\% of the steps & n/a \\
     \midrule
     Rollout length       &          & n/a & -- \\
     Epochs / minibatches &          & n/a & -- \\
@@ -55,4 +88,5 @@ evaluation conditions (\cref{tab:repo}).
     \bottomrule
   \end{tabular}
 \end{table}
-\todo{Fill in from \code{ddqn/train.py} and \code{ppo/train.py}.}
+\ddqn{}: tuning varied only $\alpha$, $C$ and $n_{\mathrm{grad}}$ (\cref{sec:hp-selection}); every other value is the
+default of \code{DDQNConfig} in \code{common/train\_config.py}. \todo{\ppo{} column: fill in from \code{PPOConfig}.}
