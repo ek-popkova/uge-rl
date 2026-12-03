@@ -47,13 +47,26 @@ def test_sensitivity_and_supplementary_plans_come_from_the_code():
     assert [(r.variant, r.reward, r.seed) for r in supp] == [
         (g.variant, g.reward, g.seed) for g in expand_supplementary_runs() if g.algo == "ppo"
     ]
-    assert len(supp) == 6 and all(r.variant.startswith("supp-") for r in supp)
+    assert len(supp) == 20 and all(r.variant.startswith("supp-") for r in supp)
 
 
 def test_plans_are_concatenated_in_the_given_order():
     plan = rq.build_plan(["sensitivity", "main", "sensitivity"])
     assert [r.plan for r in plan] == ["sensitivity"] * 12 + ["main"] * 20  # a repeated name is used once
-    assert len({r.name for r in rq.build_plan(list(rq.PLAN_NAMES))}) == 20 + 12 + 6  # run names (log files) are unique
+    assert len({r.name for r in rq.build_plan(list(rq.PLAN_NAMES))}) == 20 + 12 + 20  # run names (log files) are unique
+
+
+def test_supplementary_dry_run_skips_the_finished_runs_and_starts_the_new_ones(tmp_path, capsys):
+    finished = {"supp-ppo-kl", "supp-a2c"}  # the 6 runs done before the entries added after the main grid
+    for run in rq.plan_supplementary():
+        if run.variant in finished:
+            _make(run, tmp_path, {"final.pt": OLD, "resume.pt": OLD})
+    assert rq.main(["--plan", "supplementary", "--dry-run", "--out-dir", str(tmp_path)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    rows = [line.split() for line in lines[:-1]]
+    assert [r[1] for r in rows] == [rq.SKIP] * 6 + [rq.FRESH] * 14
+    assert [r[3].split("_supp-")[1].rsplit("_seed", 1)[0] for r in rows[6:]] == ["speed"] * 5 + ["ent01"] * 6 + ["a2c-std"] * 3
+    assert lines[-1] == "total 20: fresh 14, resume 0, skip 6, blocked 0"
 
 
 def test_classify_skip_resume_fresh_blocked(tmp_path):

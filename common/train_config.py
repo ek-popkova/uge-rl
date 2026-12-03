@@ -23,6 +23,7 @@ run with its main-grid base run.
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 import math
 import re
@@ -701,7 +702,9 @@ SUPPLEMENTARY_BASE_REWARD = SENSITIVITY_REWARD  # reference main run of a run tr
 
 @dataclass(frozen=True)
 class FromBase:
-    """An override value taken from the base config: ``FromBase("rollout_size")`` = the base config's ``rollout_size``.
+    """An override value taken from the base config: ``FromBase("rollout_size")`` = the base config's ``rollout_size``,
+    read AFTER the entry's exact (non-``FromBase``) overrides are applied: with ``n_steps = 5`` and ``n_envs = 4`` it is 20.
+    For an entry that does not change ``n_envs`` / ``n_steps`` (``supp-a2c``) that is the base config's own rollout size.
 
     Keeps an entry valid when the owner changes the defaults after tuning (e.g. ``n_envs`` / ``n_steps``).
     """
@@ -720,9 +723,16 @@ class SupplementarySpec:
     purpose: str  # one line for tables and docs
 
     def resolved_overrides(self, base: Optional[Any] = None) -> dict[str, Any]:
-        """The overrides with every ``FromBase`` resolved against ``base`` (default: the default config of the algorithm)."""
+        """The overrides with every ``FromBase`` resolved against ``base`` (default: the default config of the algorithm)
+        with the exact overrides applied (see ``FromBase``)."""
         base = CONFIG_CLASSES[self.algo]() if base is None else base
-        return {k: (getattr(base, v.attr) if isinstance(v, FromBase) else v) for k, v in sorted(self.overrides.items())}
+        exact = {k: v for k, v in self.overrides.items() if not isinstance(v, FromBase)}
+        # An unvalidated copy, only read for the FromBase attributes: the exact overrides alone may not give a valid config
+        # (e.g. n_steps = 5 with the base minibatch_size 100); the fully resolved overrides are validated by the caller.
+        ref = copy.copy(base)
+        for key, value in exact.items():
+            object.__setattr__(ref, key, value)
+        return {k: (getattr(ref, v.attr) if isinstance(v, FromBase) else v) for k, v in sorted(self.overrides.items())}
 
 
 # Decided by the team (2026-11-27). PPO only for now; the registry is algorithm-neutral (a DDQN entry has algo "ddqn").
@@ -731,8 +741,23 @@ class SupplementarySpec:
 #   "ent-<value>": SupplementarySpec("ppo", {"ent_coef": <value>}, tuple(REWARDS), (0, 1, 2, 3, 4), "stronger exploration"),
 SUPPLEMENTARY_RUNS: dict[str, SupplementarySpec] = {
     "ppo-kl": SupplementarySpec("ppo", {"policy_loss": "kl"}, ("balanced",), (0, 1, 2), "PPO-KL (adaptive KL penalty) vs PPO-Clip"),
+    # Kept as a documented negative result: with the 2,000-step rollout it makes only 150 gradient steps per run
+    # (undertrained); the A2C baseline of the report is supp-a2c-std below.
     "a2c": SupplementarySpec("ppo", {"n_epochs": 1, "minibatch_size": FromBase("rollout_size")}, ("balanced",), (0, 1, 2),
                              "A2C-like: one full-batch gradient step per rollout"),
+    # Added after the main grid, before any of their runs, because the pre-registered efficiency-vs-safety separation
+    # criterion failed (docs/config_decisions.md "Supplementary runs after the main grid"). Values fixed, never tuned.
+    # The queue (scripts/run_queue.py) runs the entries in this order.
+    "speed": SupplementarySpec("ppo", {}, ("speed",), (0, 1, 2, 3, 4),
+                               "experiment (b): speed-first contrast reward (common.config.SUPPLEMENTARY_REWARDS)"),
+    "ent01": SupplementarySpec("ppo", {"ent_coef": 0.1}, ("efficiency", "safety"), (0, 1, 2),
+                               "experiment (a) pilot: stronger entropy bonus on the two extreme presets"),
+    # Standard A2C (Mnih et al. 2016; OpenAI baselines a2c defaults): 5-step rollouts per env (4 x 5 = 20 transitions),
+    # one full-batch gradient step per rollout, n-step returns (gae_lambda = 1), lr 7e-4: 15,000 gradient steps per run.
+    # Deviation from the original: Adam (as in every PPO run) instead of RMSprop.
+    "a2c-std": SupplementarySpec("ppo", {"n_steps": 5, "minibatch_size": FromBase("rollout_size"), "n_epochs": 1,
+                                         "gae_lambda": 1.0, "lr": 7e-4}, ("balanced",), (0, 1, 2),
+                                 "standard A2C (n_steps 5, n-step returns, lr 7e-4, Adam): 15,000 gradient steps per run"),
 }
 
 
@@ -812,7 +837,7 @@ def expand_supplementary_runs(
     registry: Optional[Mapping[str, SupplementarySpec]] = None, configs: Optional[Mapping[str, Any]] = None
 ) -> list[SupplementaryRun]:
     """Every run of ``registry`` (default ``SUPPLEMENTARY_RUNS``): entry x reward x seed, overrides resolved against
-    ``configs[algo]`` (default: the default config). With the current registry: 2 entries x 1 reward x 3 seeds = 6 runs."""
+    ``configs[algo]`` (default: the default config). With the current registry: 3 + 3 + 5 + 6 + 3 = 20 runs."""
     registry = SUPPLEMENTARY_RUNS if registry is None else registry
     runs = []
     for name, spec in registry.items():

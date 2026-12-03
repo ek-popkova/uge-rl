@@ -59,7 +59,7 @@ def _roles(variant, *, algo="ppo", seed=0, reward="balanced", density="medium", 
 
 # ---- the registry -----------------------------------------------------------------------------------------------------
 def test_registry_holds_the_decided_ppo_entries_and_no_ddqn_entry():
-    assert set(SUPPLEMENTARY_RUNS) == {"ppo-kl", "a2c"}
+    assert list(SUPPLEMENTARY_RUNS) == ["ppo-kl", "a2c", "speed", "ent01", "a2c-std"]  # the queue runs them in this order
     assert all(spec.algo == "ppo" for spec in SUPPLEMENTARY_RUNS.values())  # the registry works for DDQN, but has no entry
     kl, a2c = SUPPLEMENTARY_RUNS["ppo-kl"], SUPPLEMENTARY_RUNS["a2c"]
     assert kl.resolved_overrides() == {"policy_loss": "kl"} and kl.rewards == ("balanced",) and kl.seeds == (0, 1, 2)
@@ -68,8 +68,51 @@ def test_registry_holds_the_decided_ppo_entries_and_no_ddqn_entry():
     assert a2c.rewards == ("balanced",) and a2c.seeds == (0, 1, 2)
     cfg = apply_overrides(ppo, a2c.resolved_overrides())
     assert cfg.n_epochs * (cfg.rollout_size // cfg.minibatch_size) == 1
-    assert SUPPLEMENTARY_REWARDS == {}  # experiment (b): no supplementary reward yet
+    assert list(SUPPLEMENTARY_REWARDS) == ["speed"]  # experiment (b)
     validate_supplementary_runs(SUPPLEMENTARY_RUNS)
+
+
+def test_entries_added_after_the_main_grid_resolve_as_declared():
+    ppo, budget = PPOConfig(), TrainBudget()
+    speed, ent, a2c = SUPPLEMENTARY_RUNS["speed"], SUPPLEMENTARY_RUNS["ent01"], SUPPLEMENTARY_RUNS["a2c-std"]
+    assert speed.resolved_overrides() == {} and speed.rewards == ("speed",) and speed.seeds == (0, 1, 2, 3, 4)
+    assert ent.resolved_overrides() == {"ent_coef": 0.1} and ent.rewards == ("efficiency", "safety") and ent.seeds == (0, 1, 2)
+    # standard A2C: FromBase("rollout_size") is read after n_steps = 5 is applied: 4 x 5 = 20, not the base rollout 2,000
+    assert a2c.resolved_overrides() == {"n_steps": 5, "minibatch_size": 20, "n_epochs": 1, "gae_lambda": 1.0, "lr": 7e-4}
+    assert a2c.rewards == ("balanced",) and a2c.seeds == (0, 1, 2)
+    for spec in (speed, ent, a2c):
+        cfg = apply_overrides(ppo, spec.resolved_overrides())
+        for steps in (budget.total_env_steps, budget.val_every_env_steps, budget.checkpoint_every_env_steps):
+            assert steps % cfg.rollout_size == 0
+        assert cfg.rollout_size % cfg.minibatch_size == 0
+    cfg = apply_overrides(ppo, a2c.resolved_overrides())
+    assert cfg.rollout_size == 20
+    gradient_steps = budget.total_env_steps // cfg.rollout_size * cfg.n_epochs * (cfg.rollout_size // cfg.minibatch_size)
+    assert gradient_steps == 15_000
+    # the old supp-a2c keeps its resolution (it does not change the rollout)
+    assert SUPPLEMENTARY_RUNS["a2c"].resolved_overrides() == {"minibatch_size": 2000, "n_epochs": 1}
+
+
+def test_from_base_reads_after_the_exact_overrides():
+    spec = _spec(overrides={"n_steps": 50, "minibatch_size": FromBase("rollout_size")})
+    assert spec.resolved_overrides() == {"n_steps": 50, "minibatch_size": 200}
+    assert spec.resolved_overrides(PPOConfig(n_envs=8, n_steps=250, minibatch_size=200)) == {"n_steps": 50, "minibatch_size": 400}
+
+
+def test_new_entries_pass_the_roles_and_the_speed_reward_stays_supplementary():
+    new = [r for r in expand_supplementary_runs() if r.name in ("speed", "ent01", "a2c-std")]
+    assert len(new) == 14
+    for run in new:
+        _roles(run.variant, reward=run.reward, seed=run.seed, overrides=dict(run.overrides))
+    with pytest.raises(ValueError, match="not registered"):
+        _roles("supp-ent02", reward="safety", overrides={"ent_coef": 0.2})
+    with pytest.raises(ValueError, match="reward"):  # ent01 does not list balanced
+        _roles("supp-ent01", reward="balanced", overrides={"ent_coef": 0.1})
+    point = next(r for r in expand_sensitivity_grid() if r.algo == "ppo")
+    for variant, kw in (("main", {}), ("tune-speed", {"seed": 99, "overrides": {"ent_coef": 0.05}}),
+                        (point.variant, {"overrides": dict(point.overrides)})):
+        with pytest.raises(ValueError, match="reward"):
+            _roles(variant, reward="speed", **kw)
 
 
 def test_from_base_follows_the_defaults_chosen_after_tuning():
@@ -82,8 +125,13 @@ def test_from_base_follows_the_defaults_chosen_after_tuning():
 
 def test_expand_supplementary_runs_and_cli_round_trip(tmp_path):
     runs = expand_supplementary_runs()
-    assert len(runs) == 6  # 2 entries x 1 reward x 3 seeds
-    assert {(r.variant, r.seed) for r in runs} == {(v, s) for v in ("supp-ppo-kl", "supp-a2c") for s in (0, 1, 2)}
+    assert len(runs) == 3 + 3 + 5 + 6 + 3
+    assert [(r.variant, r.reward, r.seed) for r in runs] == [
+        *((v, "balanced", s) for v in ("supp-ppo-kl", "supp-a2c") for s in (0, 1, 2)),
+        *(("supp-speed", "speed", s) for s in range(5)),
+        *(("supp-ent01", rw, s) for rw in ("efficiency", "safety") for s in (0, 1, 2)),
+        *(("supp-a2c-std", "balanced", s) for s in (0, 1, 2)),
+    ]
     for run in runs:
         setup = resolve_setup(run.algo, [*run.cli_args(), "--out-dir", str(tmp_path)])
         assert setup.variant == run.variant and setup.seed == run.seed and setup.reward == run.reward
@@ -194,6 +242,18 @@ def test_variant_role_and_prefix():
 
 
 # ---- supplementary reward presets (experiment (b)) ---------------------------------------------------------------------
+def test_speed_preset_is_valid_and_has_the_analytic_indifference_point():
+    w = SUPPLEMENTARY_REWARDS["speed"]
+    assert w == {"w_speed": 1.0, "w_right": 0.0, "w_collision": 10.0, "w_lane": 0.05} and "speed" not in REWARDS
+    check_supplementary_rewards(SUPPLEMENTARY_REWARDS)
+    T = 30  # G_succ = 30, G_slow = 0, G_crash = 15 * 0.5 - 10 = -2.5
+    g_succ, g_slow = T * (w["w_speed"] + w["w_right"]), T * w["w_right"]
+    g_crash = T / 2 * (0.5 * w["w_speed"] + w["w_right"]) - w["w_collision"]
+    assert (g_succ, g_slow, g_crash) == (30.0, 0.0, -2.5) and g_crash < g_slow < g_succ
+    assert config_mod.indifference_point(1.0, 0.0, 10.0, T=30) == pytest.approx(2.5 / 32.5) == pytest.approx(0.077, abs=5e-4)
+    assert "speed" in config_mod.describe_rewards()
+
+
 def test_supplementary_reward_validation():
     check_supplementary_rewards({"cautious": CAUTIOUS})
     for presets, match in (({"balanced": CAUTIOUS}, "shadows"),
@@ -250,8 +310,8 @@ def _supp_meta(run, **kw):
 
 
 def test_every_planned_supplementary_run_passes_against_an_untouched_main_run():
-    for run in expand_supplementary_runs():
-        check_supplementary_run(_supp_meta(run), _meta(run.algo, reward=run.reward, seed=run.seed))
+    for run in expand_supplementary_runs():  # a supplementary reward (supp-speed) is compared with the balanced main run
+        check_supplementary_run(_supp_meta(run), _meta(run.algo, reward=tc.supplementary_base_reward(run.reward), seed=run.seed))
 
 
 def test_check_supplementary_run_refuses_any_other_difference():

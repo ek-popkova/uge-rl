@@ -71,8 +71,15 @@ REWARD_WEIGHT_KEYS = ("w_speed", "w_right", "w_collision", "w_lane")
 # (common.train_config.SUPPLEMENTARY_RUNS, variant "supp-<name>") may train with one (common.train_config.check_run_roles), and
 # common.aggregate drops them from the result tables. Same four weights as REWARDS; names must differ from REWARDS. Fixed
 # analytically before the runs (indifference_point below; the ordering G_crash < G_slow < G_succ must hold), never after
-# seeing results. Adding one is a one-line change here plus the run entry that uses it. No entry yet.
-SUPPLEMENTARY_REWARDS: dict[str, dict[str, float]] = {}
+# seeing results. Adding one is a one-line change here plus the run entry that uses it.
+SUPPLEMENTARY_REWARDS: dict[str, dict[str, float]] = {
+    # Speed-first contrast preset for experiment (b) (registered run supp-speed), added after the main grid because the
+    # pre-registered efficiency-vs-safety separation criterion failed (docs/config_decisions.md). w_speed = 1.0 and a
+    # mild crash penalty make speed dominate; w_lane = 0.05 > 0 discourages the lane weaving seen under `efficiency`
+    # (w_lane = 0) in the main grid. Weights fixed analytically before any run (T = 30: G_succ = 30, G_slow = 0,
+    # G_crash = -2.5, indifference point p = 2.5 / 32.5 = 0.077), never tuned.
+    "speed": {"w_speed": 1.0, "w_right": 0.0, "w_collision": 10.0, "w_lane": 0.05},
+}
 
 
 def is_supplementary_reward(name: str) -> bool:
@@ -261,15 +268,16 @@ TEST_CONDITIONS: dict[str, dict[str, Any]] = {
 def describe_rewards() -> str:
     """Human-readable table of the reward presets with the analytic indifference point p."""
     lines = ["reward      w_speed w_right w_collision w_lane  p(analytic)"]
-    for name, w in REWARDS.items():
+    presets = [*((n, w, "") for n, w in REWARDS.items()), *((n, w, "  (supplementary)") for n, w in SUPPLEMENTARY_REWARDS.items())]
+    for name, w, tag in presets:
         if not w:
             lines.append(f"{name:<11} (env's own normalized reward, unchanged)")
             continue
         p = indifference_point(w["w_speed"], w["w_right"], w["w_collision"], T=BASE_CONFIG["duration"])
-        p_txt = "ordering fails" if p is None else f"{p:.2f}"
+        p_txt = "ordering fails" if p is None else f"{p:.3f}"
         lines.append(
             f"{name:<11} {w['w_speed']:>7.2f} {w['w_right']:>7.2f} {w['w_collision']:>11.2f} "
-            f"{w['w_lane']:>6.2f}  {p_txt}"
+            f"{w['w_lane']:>6.2f}  {p_txt}{tag}"
         )
     lines.append(f"MIN_GAMMA = {MIN_GAMMA}")
     return "\n".join(lines)
