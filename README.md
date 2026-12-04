@@ -225,8 +225,18 @@ python -m scripts.record_video --algo ppo --checkpoint results/runs/ppo/balanced
     --from-eval-csv results/eval/ppo/balanced/main/seed0/main.csv --outcome crashed --n 3     # or --seeds 10003 10017
 ```
 
-Loading a trained agent (`load_agent` in `scripts/record_video.py`) is a TODO until the agents exist; the scripted
+Loading a trained agent: `load_agent` in `scripts/record_video.py` (PPO implemented, DDQN a TODO); the scripted
 baselines (`--algo idle`, ...) can be used to try the pipeline.
+
+Test evaluation of all trained models (`TEST_SEEDS`, deterministic, `results/eval/<algo>/<reward>/<variant>/seed<s>/<condition>.csv`
+plus `eval_meta.json`; `main` runs on every condition, sensitivity and supplementary runs on `main`, tuning runs never; complete
+outputs are skipped, so re-running is safe):
+
+```bash
+python -m scripts.evaluate_runs --dry-run --workers 5            # jobs, quiet benchmark, time estimate
+python -m scripts.evaluate_runs --workers 5 --force              # main grid first, then sensitivity, then supplementary
+python -m scripts.evaluate_runs --algo ppo --variant main --seed 0 --conditions main
+```
 
 ## Report
 

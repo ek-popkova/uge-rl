@@ -222,8 +222,9 @@ sensitivity and tuning runs need `--force` (or a larger `--max-minutes`).
   crash seeds (`python -m scripts.record_video --from-eval-csv ... --outcome crashed --n 3`) from the final checkpoint
   AND from an early milestone checkpoint of the same run. Needs trained agents and the `load_agent` TODO in
   `scripts/record_video.py`. `overtakes` counts vehicles passed, not manoeuvres: confirm on video.
-- [ ] Evaluation driver for trained agents (the analogue of `scripts/eval_baselines.py`: `evaluate()` for the five
-  conditions on `TEST_SEEDS`, `save_eval`, with `variant`); not written because no agent can be loaded yet.
+- [x] Evaluation driver for trained agents: `python -m scripts.evaluate_runs` (algorithm-independent, `load_agent` registry,
+  `common.evaluate.run_chunk`; `main` runs on all five conditions, sensitivity / supplementary on `main` only, `tune-*` refused;
+  skips complete outputs, `eval_meta.json` per model). DDQN needs only its `load_agent` entry.
 - [ ] "Does a higher return mean better driving?": needs trained models. Compare the ranking by `return_<preset>`
   with the behavioural metrics (crash rate, completion, mean speed, near-miss, lane changes) across the four reward presets.
 - [ ] Hyperparameter tuning (`docs/tuning_log.md`) and sensitivity (the 24 runs of `expand_sensitivity_grid()`, 3 seeds per
