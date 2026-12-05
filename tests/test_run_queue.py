@@ -47,13 +47,26 @@ def test_sensitivity_and_supplementary_plans_come_from_the_code():
     assert [(r.variant, r.reward, r.seed) for r in supp] == [
         (g.variant, g.reward, g.seed) for g in expand_supplementary_runs() if g.algo == "ppo"
     ]
-    assert len(supp) == 6 and all(r.variant.startswith("supp-") for r in supp)
+    assert len(supp) == 20 and all(r.variant.startswith("supp-") for r in supp)
 
 
 def test_plans_are_concatenated_in_the_given_order():
     plan = rq.build_plan(["sensitivity", "main", "sensitivity"])
     assert [r.plan for r in plan] == ["sensitivity"] * 12 + ["main"] * 20  # a repeated name is used once
-    assert len({r.name for r in rq.build_plan(list(rq.PLAN_NAMES))}) == 20 + 12 + 6  # run names (log files) are unique
+    assert len({r.name for r in rq.build_plan(list(rq.PLAN_NAMES))}) == 20 + 12 + 20  # run names (log files) are unique
+
+
+def test_supplementary_dry_run_skips_the_finished_runs_and_starts_the_new_ones(tmp_path, capsys):
+    finished = {"supp-ppo-kl", "supp-a2c"}  # the 6 runs done before the entries added after the main grid
+    for run in rq.plan_supplementary():
+        if run.variant in finished:
+            _make(run, tmp_path, {"final.pt": OLD, "resume.pt": OLD})
+    assert rq.main(["--plan", "supplementary", "--dry-run", "--out-dir", str(tmp_path)]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    rows = [line.split() for line in lines[:-1]]
+    assert [r[1] for r in rows] == [rq.SKIP] * 6 + [rq.FRESH] * 14
+    assert [r[3].split("_supp-")[1].rsplit("_seed", 1)[0] for r in rows[6:]] == ["speed"] * 5 + ["ent01"] * 6 + ["a2c-std"] * 3
+    assert lines[-1] == "total 20: fresh 14, resume 0, skip 6, blocked 0"
 
 
 def test_classify_skip_resume_fresh_blocked(tmp_path):
@@ -134,12 +147,14 @@ def test_queue_respects_slots_stagger_skip_and_deadline(tmp_path, monkeypatch):
     monkeypatch.setattr(rq.Queue, "start", lambda self, run, action: (started.append((run.name, action)),
                                                                       self.running.__setitem__(run.name, (run, FakeProc(), 0.0))))
     q = rq.Queue(runs, tmp_path, max_parallel=1, stagger_s=0, deadline=None, log_path=tmp_path / "queue.log")
+    q.count_busy = lambda: 0  # no look at the real process list
     q.run(poll_s=0)
     assert started == [(runs[1].name, rq.RESUME), (runs[2].name, rq.FRESH), (runs[3].name, rq.FRESH)]
     assert set(q.exit_codes) == {r.name for r in runs[1:]} and not q.running
 
     started.clear()
     q = rq.Queue(runs[2:], tmp_path, 8, 0, dt.datetime.now() - dt.timedelta(seconds=1), tmp_path / "queue2.log")
+    q.count_busy = lambda: 0
     q.run(poll_s=0)
     assert started == []  # past --no-start-after: nothing new starts
     assert "past --no-start-after" in (tmp_path / "queue2.log").read_text()
@@ -153,3 +168,30 @@ def test_lock_refuses_a_second_live_queue(tmp_path):
         rq.acquire_lock(lock)  # this process is alive
     lock.write_text("not a pid")
     rq.acquire_lock(lock)  # a stale / garbled lock is taken over
+
+
+def test_leaf_process_count_counts_each_run_once():
+    rows = [
+        (10, 1, "python -m scripts.run_queue --plan main"),  # the queue itself is not a run
+        (20, 10, "C:/venv/python.exe -m ppo.train --reward balanced"),  # venv launcher ...
+        (21, 20, "C:/base/python.exe -m ppo.train --reward balanced"),  # ... and its real interpreter: one run
+        (30, 1, "python -m ppo.train --reward safety --seed 1"),  # a run whose launcher is gone
+        (40, 1, "python -m pytest"),
+    ]
+    assert rq.count_leaf_train_processes(rows) == 2
+    assert rq.count_leaf_train_processes([]) == 0
+
+
+def test_slots_count_runs_of_an_earlier_queue(tmp_path, monkeypatch):
+    runs = rq.plan_main()[:2]
+    started: list[str] = []
+    monkeypatch.setattr(rq.Queue, "start", lambda self, run, action: started.append(run.name))
+    # 6 foreign runs occupy all 6 slots: nothing starts, and the deadline ends the wait
+    q = rq.Queue(runs, tmp_path, 6, 0, dt.datetime.now() + dt.timedelta(seconds=0.3), tmp_path / "q.log")
+    q.count_busy = lambda: 6
+    q.run(poll_s=0.05)
+    assert started == []
+    q = rq.Queue(runs, tmp_path, 6, 0, None, tmp_path / "q2.log")
+    q.count_busy = lambda: 5  # one slot free: the first run starts; the fake start adds no process, so the second follows
+    q.run(poll_s=0.05)
+    assert started == [r.name for r in runs]

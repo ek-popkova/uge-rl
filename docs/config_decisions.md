@@ -170,19 +170,51 @@ Outside the DDQN vs PPO comparison; reported separately. `common.train_config.SU
 one line there (validated at import: algorithm-specific keys only, a valid config whose rollout fits the budget, values different from
 the base, rewards of `REWARDS` / `SUPPLEMENTARY_REWARDS`, seeds of `TRAIN_SEEDS`, not a sensitivity point). `FromBase("rollout_size")`
 takes the value from the base config, so the entry follows the PPO defaults chosen after tuning. Base point: the main-grid run with the
-same algorithm, reward and seed.
+same algorithm, reward and seed. `FromBase` reads the attribute after the entry's exact overrides are applied (`supp-a2c-std`:
+`n_steps = 5` gives `rollout_size` 20); for `supp-a2c`, which does not change the rollout, that is the base value (2,000).
 
 | Variant | Algorithm | Overrides | Rewards | Seeds | Runs | Purpose |
 |---|---|---|---|---|---:|---|
 | `supp-ppo-kl` | PPO | `policy_loss = "kl"` (`kl_target`, `kl_beta_init` as decided below) | `balanced` | 0, 1, 2 | 3 | PPO-KL vs PPO-Clip (report section 3.3) |
 | `supp-a2c` | PPO | `n_epochs = 1`, `minibatch_size = n_envs * n_steps` (`FromBase`; 2,000 with the tuned defaults) | `balanced` | 0, 1, 2 | 3 | A2C-like: one full-batch gradient step per rollout at ratio 1 |
-| (after tuning) `supp-ent-<value>` | PPO | `ent_coef = <value>` | all 4 `REWARDS` | 0-4 | 20 | stronger exploration; added once its `ent_coef` is known |
-| | | | | | **6 (+20)** | |
+| `supp-speed` | PPO | none (PPO defaults) | `speed` (supplementary preset, below) | 0-4 | 5 | experiment (b): speed-first contrast reward |
+| `supp-ent01` | PPO | `ent_coef = 0.1` | `efficiency`, `safety` | 0, 1, 2 | 6 | experiment (a) pilot: stronger entropy bonus on the two extreme presets |
+| `supp-a2c-std` | PPO | `n_steps = 5`, `minibatch_size = n_envs * n_steps` (`FromBase`, = 20), `n_epochs = 1`, `gae_lambda = 1.0`, `lr = 7e-4` | `balanced` | 0, 1, 2 | 3 | standard A2C, 15,000 gradient steps per run (the A2C baseline of the report) |
+| (after tuning) `supp-ent-<value>` | PPO | `ent_coef = <value>` | all 4 `REWARDS` | 0-4 | 20 | stronger exploration; not declared (experiment (a) starts with the `supp-ent01` pilot below) |
+| | | | | | **20** | |
 
-Supplementary reward presets (`common.config.SUPPLEMENTARY_REWARDS`, experiment (b)): no entry yet; the weights are fixed analytically
-before the runs (`indifference_point`; the ordering G_crash < G_slow < G_succ must hold, checked at import). A run with one needs a
-registry entry that lists the preset; its base run is the `balanced` main run (reward weights excepted). DDQN: the registry works for it,
-no entry. Cost: 6 runs x 315,000 = 1.9 M simulated steps, about 3.7 h on the PPO machine at 143 steps/s.
+Supplementary reward presets (`common.config.SUPPLEMENTARY_REWARDS`, experiment (b)): the weights are fixed analytically before the
+runs (`indifference_point`; the ordering G_crash < G_slow < G_succ must hold, checked at import). A run with one needs a registry
+entry that lists the preset; its base run is the `balanced` main run (reward weights excepted). DDQN: the registry works for it, no
+entry. Cost of the first 6 runs (`supp-ppo-kl`, `supp-a2c`): 6 x 315,000 = 1.9 M simulated steps, about 3.7 h on the PPO machine at
+143 steps/s; the 14 runs added after the main grid: 4.4 M steps.
+
+#### Supplementary runs after the main grid (decided 2026-12-03, before any of their runs)
+
+Trigger: the pre-registered separation criterion (efficiency vs safety) failed on the main grid: efficiency - safety mean speed
++0.51 m/s (95% CI [-0.73, +1.74]), crash rate +0.017 (95% CI [-0.013, +0.046]); both intervals contain 0. Experiments (a) (does
+stronger exploration let the presets separate?) and (b) (does a stronger speed incentive than `efficiency` change the behaviour?)
+therefore run. All values below were fixed after the main grid, the sensitivity runs and PPO-KL had finished, and before any run of
+these entries; none was tuned. The main grid, sensitivity and PPO-KL runs and their results are unchanged.
+
+| Item | Values | Source / reason |
+|---|---|---|
+| reward preset `speed` | `w_speed = 1.0`, `w_right = 0.0`, `w_collision = 10.0`, `w_lane = 0.05` | speed-first contrast preset: speed dominates (`efficiency`: 0.8 / 15). `w_lane = 0.05 > 0` discourages the lane weaving seen under `efficiency` (`w_lane = 0`) in the main grid. Analytic check (T = 30): G_succ = 30, G_slow = 0, G_crash = 15 x 0.5 - 10 = -2.5, ordering holds, indifference point p = 2.5 / 32.5 = 0.077 (`efficiency` 0.273, `balanced` 0.607, `safety` 0.833) |
+| `supp-speed` | PPO defaults, reward `speed`, seeds 0-4 (5 runs) | experiment (b); base run: `balanced` main run of the same seed |
+| `supp-ent01` | `ent_coef = 0.1` (default 0.01, 0.05 tried in tuning), rewards `efficiency`, `safety`, seeds 0-2 (6 runs) | experiment (a) pilot on the two extreme presets; the 20-run `supp-ent-<value>` entry stays undeclared |
+| `supp-a2c-std` | `n_steps = 5` (rollout 4 x 5 = 20), `minibatch_size` = rollout (20), `n_epochs = 1`, `gae_lambda = 1.0` (n-step returns), `lr = 7e-4`; reward `balanced`, seeds 0-2 (3 runs) | standard A2C settings (Mnih et al. 2016; OpenAI baselines `a2c` defaults: `nsteps = 5`, `lr = 7e-4`, no GAE): 300,000 / 20 = 15,000 gradient steps per run. The rollout divides 300,000, 12,000 and `checkpoint_every_env_steps` 10,000 |
+
+Deviations of `supp-a2c-std` from the original A2C, reported as such: Adam (eps as in every PPO run) instead of RMSprop; the PPO
+code path is reused, so the loss is the clipped surrogate at ratio 1 (one step per rollout, identical gradient to the policy-gradient
+loss), advantages are normalized per minibatch (20 samples; baselines does not normalize), and the actor and critic are separate networks.
+`vf_coef = 0.5`, `ent_coef = 0.01` and `max_grad_norm = 0.5` are the PPO defaults and equal the baselines `a2c` defaults. Cost: about 3 ms per update on this machine
+(micro-benchmark of the real update, rollout 20), 15,000 updates = about 50 s per run (under 1% of a run); `update_log.csv` with
+K = 1: 15,000 rows, about 3.6 MB per run, so K stays 1.
+
+The old `supp-a2c` (`n_epochs = 1`, full-batch minibatch of the 2,000-step rollout) is kept as it is, with its 3 runs, as a documented
+negative result: with the 2,000-step rollout it makes only 150 gradient steps per run; the runs show an approximate KL of about 0 and a
+negative explained variance, i.e. the policy and the critic barely learned (undertrained). It is not re-run or deleted (its runs were
+valid as registered); `supp-a2c-std` replaces it as the A2C baseline of the report.
 
 ## Values frozen after the calibration
 
