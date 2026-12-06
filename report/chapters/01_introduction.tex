@@ -1,24 +1,20 @@
 \section{Introduction}\label{sec:introduction}
 
-\subsection{Motivation}
-\todo{Driving as a sequence of decisions under uncertainty (lane changes, overtaking, speed adaptation);
-the trade-off between safety and efficiency; why RL is a natural framework.}
+Highway driving is a sequence of tactical decisions under uncertainty (when to change lanes, overtake or adapt the
+speed), in which a faster policy usually takes more risk, so a good driver has to trade efficiency against safety.
+Deep reinforcement learning learns such policies from interaction with a simulator, and value-based and policy-based
+methods are the two main families for doing so~\cite{kiran2022drl}. This report compares one representative of each,
+\ddqn{} and \ppo{}, both implemented from scratch, on the highway task of \env{HighwayEnv}~\cite{highway-env} under a
+shared protocol and with several reward functions that weigh speed against safety differently.
 
-\subsection{State of the art}\label{sec:sota-intro}
-\todo{Draft and extend.}
+\paragraph{Contributions.}
+The project was split by algorithm. The shared parts (the environment configuration, the reward presets and their
+sanity check, the evaluation protocol, and the common training, evaluation and analysis code) were agreed by both
+authors before any agent was trained and are used unchanged by both algorithms. Each author then implemented in
+PyTorch, tuned, trained and evaluated one algorithm on their own machine and wrote the corresponding parts of this
+report:
 \begin{itemize}
-  \item \textbf{DRL for autonomous driving:} surveyed in~\cite{kiran2022drl}. \todo{perception vs.\ decision-making, typical tasks.}
-  \item \textbf{HighwayEnv as a benchmark:} \env{HighwayEnv}~\cite{highway-env} is a standard lightweight
-        environment for tactical decision-making on highways.
-  \item \todo{Simulation-to-reality gap: what it implies for the conclusions of this study (needs verified references).}
+  \item \textbf{\ddqn{}} (\cref{sec:ddqn} and its results in \cref{sec:results}): \todo{name};
+  \item \textbf{\ppo{}} and the supplementary policy-based experiments (\cref{sec:ppo,sec:res-supplementary}):
+        \todo{name}.
 \end{itemize}
-
-\subsection{Contributions}
-\todo{Bullet list of what was actually done: two from-scratch implementations, shared evaluation protocol,
-reward study, density study, \ldots}
-
-\subsection{Report structure}
-\Cref{sec:problem} formulates the MDP, \cref{sec:methods} presents the baseline and the two algorithms,
-\cref{sec:reward} the reward designs, and \cref{sec:protocol} the experimental protocol.
-\Cref{sec:results} reports the results, \cref{sec:discussion} discusses them, and
-\cref{sec:conclusion} concludes. The appendix gives reproduction instructions and full hyper-parameter tables.

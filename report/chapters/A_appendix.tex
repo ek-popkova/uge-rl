@@ -1,7 +1,9 @@
 \section{Reproducibility}\label{app:reproduction}
 
 \paragraph{Resources.}
-Code repository: \todo{URL}. Video of the learned policies: \todo{URL or file in the repository}.
+Code repository: \url{https://github.com/ek-popkova/uge-rl}. Videos of the learned policies: \todo{URL}. The
+episodes shown in \cref{fig:frames} (\ppo{}) are in the following files (not under version control):
+\input{generated/videos}
 
 \paragraph{Repository structure.}
 Shared code lives in \code{common/} so both algorithms run under identical environment, reward and
@@ -30,8 +32,8 @@ highway-env 1.12.1, PyTorch 2.15.0 CPU build, NumPy 2.5.5, pandas 3.1.1). Both m
 and \code{scripts/check\_env.py} refuses to proceed if any version differs. All computation runs on the CPU.
 
 \paragraph{Hardware.}
-\ddqn{} runs were trained on an Intel Core i7-12700H laptop (20 logical cores, Windows 11), \ppo{} runs on
-\todo{PPO machine}. At most eight simulator processes ran at the same time on each machine; on the \ddqn{} machine
+\ddqn{} runs were trained on an Intel Core i7-12700H laptop (20 logical cores, Windows 11), \ppo{} runs on an Intel Core Ultra 9 285H laptop (16 logical cores,
+Windows 11). At most eight simulator processes ran at the same time on each machine; on the \ddqn{} machine
 eight processes gave 5.9 times the throughput of one, and twelve only 9\% more than eight.
 
 \paragraph{Commands.}
@@ -64,12 +66,12 @@ validation episodes 20000--20019, test episodes 10000--10099.
     \toprule
     Parameter & Symbol & \ddqn{} & \ppo{} \\
     \midrule
-    Learning rate        & $\alpha$ & $5\cdot10^{-4}$ & -- \\
+    Learning rate        & $\alpha$ & $5\cdot10^{-4}$ & $3\cdot10^{-4}$, constant \\
     Discount factor      & $\gam$   & 0.99 & 0.99 \\
-    Batch size           & $B$      & 64 & -- \\
+    Batch size           & $B$      & 64 & minibatch 100 \\
     Network architecture &          & $25 \to 256 \to 256 \to 5$, ReLU & same actor + critic \\
-    Optimizer            &          & Adam & -- \\
-    Gradient-norm clip   & $g_{\max}$ & 10 & -- \\
+    Optimizer            &          & Adam & Adam \\
+    Gradient-norm clip   & $g_{\max}$ & 10 & 0.5 \\
     Training steps       &          & 300k & 300k \\
     \midrule
     Loss                 & $\ell$   & Huber & n/a \\
@@ -80,15 +82,42 @@ validation episodes 20000--20019, test episodes 10000--10099.
     Target update        & $C$ / $\tau$ & every 2,000 steps, $\tau = 1$ & n/a \\
     $\varepsilon$-schedule & $f_\varepsilon$ & $1.0 \to 0.05$ over 30\% of the steps & n/a \\
     \midrule
-    Rollout length       &          & n/a & -- \\
-    Epochs / minibatches &          & n/a & -- \\
-    Clip range           & $\epsilon$ & n/a & -- \\
-    GAE parameter        & $\lambda$ & n/a & -- \\
-    Entropy coefficient  &          & n/a & -- \\
+    Rollout length       &          & n/a & $4 \times 500 = 2{,}000$ \\
+    Epochs / minibatches &          & n/a & 10 / 20 of 100 \\
+    Clip range           & $\epsilon_{\mathrm{clip}}$ & n/a & 0.2 \\
+    GAE parameter        & $\lambda$ & n/a & 0.95 \\
+    Entropy coefficient  & $c_{\mathrm{ent}}$ & n/a & 0.01 \\
+    Value-loss coefficient & $c_V$ & n/a & 0.5 \\
+    Target KL (early stop) &      & n/a & none \\
+    PPO-KL: $d_{\mathrm{targ}}$ / initial $\beta$ & & n/a & 0.01 / 1 \\
     \bottomrule
   \end{tabular}
 \end{table}
 \ddqn{}: tuning varied only $\alpha$ ($10^{-4}$), $C$ (2,000) and $n_{\mathrm{grad}}$ (2), one at a time around the
 defaults; the rule of \cref{sec:hp-selection} selected $C = 2{,}000$ and kept the other two (mean balanced return over the
 last three validation points: 9.65 for $C = 2{,}000$, 9.28 for $n_{\mathrm{grad}} = 2$, 8.67 for the defaults, 3.45 for
-$\alpha = 10^{-4}$). Every value is the default of \code{DDQNConfig} in \code{common/train\_config.py}. \todo{\ppo{} column: fill in from \code{PPOConfig}.}
+$\alpha = 10^{-4}$). Every value is the default of \code{DDQNConfig} in \code{common/train\_config.py}. \ppo{}: tuning varied the entropy coefficient (0.05) and the rollout length (2,000 and 4,000 steps), one at a time
+around the defaults; the rule of \cref{sec:hp-selection} selected the rollout of 2,000 (mean balanced return over the
+last three validation points: 4.86 for 2,000 steps, 4.06 for 4,000, 3.93 for $c_{\mathrm{ent}} = 0.05$, 3.82 for the
+defaults). The \ppo{} values are the defaults of \code{PPOConfig} in the same file.
+
+\section{Additional figures}\label{app:figures}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\textwidth]{f5b_sensitivity_speed}
+  \caption{Hyper-parameter sensitivity of \ppo{}, mean speed (balanced preset, test condition \code{main}, seeds 0--2),
+  one parameter varied at a time; layout as in \cref{fig:sensitivity}.}
+  \label{fig:sensitivity-speed}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{f7_diagnostics_ppo}
+  \caption{\ppo{} training diagnostics of the main grid, averaged per seed over bins of 6{,}000 environment steps, then
+  mean over 5 seeds with 95\% Student-$t$ band. (a) Policy entropy (dashed: uniform policy over the five actions,
+  $\ln 5$); (b) exact mean KL divergence between the policies before and after each update; (c) fraction of clipped
+  probability ratios; (d) explained variance of the critic. Displayed intervals are clipped to the valid range of the
+  metric.}
+  \label{fig:diagnostics-ppo}
+\end{figure}
