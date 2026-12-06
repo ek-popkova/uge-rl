@@ -98,6 +98,8 @@ def record(agent: Agent, name: str, condition: str, reward: str, seeds: Sequence
             while not done:  # the video is written when the episode ends
                 obs, _, terminated, truncated, _ = video_env.step(agent.act(obs, deterministic=True))
                 done = terminated or truncated
+            if video_env.recording:  # gymnasium 1.x writes the file only on stop_recording (next reset / close)
+                video_env.stop_recording()
     finally:
         env.close()
     return sorted(Path(out_dir).glob(f"{name}-{condition}-seed*.mp4"))
