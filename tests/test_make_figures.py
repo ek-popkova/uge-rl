@@ -25,8 +25,8 @@ from common.paths import eval_csv, run_dir, tuning_variant
 from common.train_config import expand_sensitivity_grid, expand_supplementary_runs
 from common.train_logging import UPDATE_LOG_COLUMNS, VAL_LOG_COLUMNS
 from scripts.figlib.data import ResultsData, seed_stats, wide
-from scripts.figlib.figures import FIGURES
-from scripts.figlib.frames import frame_times, pick_episodes
+from scripts.figlib.figures import FIGURES, clip_interval, valid_range
+from scripts.figlib.frames import CROP, Episode, Trace, choose_steps, crop, first_overtake_step, pick_episodes
 from scripts.figlib.labels import spread_1d
 from scripts.figlib.style import apply_style
 from scripts.figlib.tables import TABLES, cell, num, table_conditions, wrap
@@ -130,6 +130,11 @@ def build_tree(root: Path, algos=("ppo", "ddqn")) -> Path:
             rd.mkdir(parents=True, exist_ok=True)
             _val_log(rng, TUNING_REWARD).to_csv(rd / "val_log.csv", index=False)
             (rd / "run_meta.json").write_text(json.dumps(_meta(algo, TUNING_REWARD, tuning_variant(name), 99, keys)))
+    val = root / "_analysis" / "baselines_val" / "main.csv"  # cache of the baselines on VAL_SEEDS (F2)
+    val.parent.mkdir(parents=True, exist_ok=True)
+    pd.concat([_episodes(rng, N_EPISODES, sp, cr).assign(policy=p) for p, sp, cr in
+               (("random", 24.2, 0.7), ("idle", 24.8, 0.6), ("slower", 20.0, 0.0), ("faster", 28.9, 1.0))]).to_csv(
+        val, index=False)
     base = root / "eval" / "baselines"
     base.mkdir(parents=True, exist_ok=True)
     for cond in TEST_CONDITIONS:
@@ -181,8 +186,9 @@ def test_every_figure_runs_and_adds_ddqn(both_data, key):
         assert f.caption and f.name
     if key in ("F1", "F2", "F4"):  # figures whose key names the algorithms when there are several
         assert "Double DQN" in _texts(figs[0].fig) and "PPO" in _texts(figs[0].fig)
-    if key == "F5":  # one column per (algorithm, parameter): 2 metrics x 4 columns with both algorithms
-        assert len(figs[0].fig.axes) == 2 * 4
+    if key == "F5":  # return (results) and speed (appendix), one panel per (algorithm, parameter): 4 with both
+        assert [f.name for f in figs] == ["f5_sensitivity", "f5b_sensitivity_speed"]
+        assert all(len(f.fig.axes) == 4 for f in figs)
     if key == "F7":
         assert {f.name for f in figs} == {"f7_diagnostics_ddqn", "f7_diagnostics_ppo"}
     for f in figs:
@@ -301,9 +307,52 @@ def test_pick_episodes_failure_falls_back_to_any_crash():
     assert [(e.seed, e.kind) for e in eps] == [(2, "contrast"), (1, "failure")]
 
 
-def test_frame_times_end_at_the_last_frame():
-    assert frame_times(30, 3) == [10.0, 20.0, 30.0]
-    assert frame_times(12, 4) == [3.0, 6.0, 9.0, 12.0]
+def test_first_overtake_step_is_the_first_vehicle_that_leaves_the_set_ahead():
+    assert first_overtake_step([{1, 2}, {1, 2}, {1, 2, 3}, {2, 3}, {3}]) == 3  # vehicle 1 passed between steps 2 and 3
+    assert first_overtake_step([{1}, {1}, {1, 2}]) is None  # only new vehicles ahead: no overtake
+    assert first_overtake_step([]) is None
+
+
+def test_choose_steps_around_overtake_and_up_to_the_crash():
+    def trace(length, overtake=None, crashed=False):
+        return Trace(tuple([25.0] * (length + 1)), tuple([2] * (length + 1)), crashed, overtake)
+
+    contrast = Episode(1, "contrast", (30, 30), (False, False))
+    assert choose_steps(contrast, [trace(30), trace(30, overtake=9)]) == [7, 9, 11]  # second model's first overtake
+    assert choose_steps(contrast, [trace(30), trace(30, overtake=1)]) == [0, 2, 4]  # clipped at the start
+    assert choose_steps(contrast, [trace(30), trace(30, overtake=30)]) == [26, 28, 30]  # clipped at the end
+    assert choose_steps(contrast, [trace(30), trace(30)]) == [10, 20, 30]  # no overtake: evenly spread
+    failure = Episode(2, "failure", (30, 18), (False, True))
+    assert choose_steps(failure, [trace(30), trace(18, crashed=True)]) == [14, 16, 18]  # ends at the crash
+
+
+def test_crop_keeps_the_ego_position_of_the_renderer():
+    frame = np.zeros((150, 600, 3), dtype=np.uint8)
+    frame[75, 180] = 255  # ego centre: centering_position (0.3, 0.5) of the 600 x 150 screen
+    out = crop(frame)
+    assert out.shape[:2] == (round(CROP[3] * 150) - round(CROP[2] * 150), round(CROP[1] * 600) - round(CROP[0] * 600))
+    assert out.sum() == 255 * 3  # the ego pixel is inside the crop
+
+
+def test_figure_intervals_are_clipped_to_the_valid_range():
+    assert valid_range("crash_rate") == (0.0, 1.0) and valid_range("share_IDLE") == (0.0, 1.0)
+    assert valid_range("lane_changes") == (0.0, math.inf) and valid_range("return_balanced") == (-math.inf, math.inf)
+    lo, hi = clip_interval("crash_rate", np.array([-0.02, 0.1]), np.array([0.5, 1.2]))
+    assert list(lo) == [0.0, 0.1] and list(hi) == [0.5, 1.0]
+    assert clip_interval("return_balanced", -5.0, 5.0) == (-5.0, 5.0)
+
+
+@pytest.mark.parametrize("key", list(FIGURES))
+def test_figure_text_has_no_tex_dashes_or_glyphs_missing_in_computer_modern(both_data, key):
+    """Figure text is not LaTeX: "--" must be an en dash, and cmr10 draws "_", "<", ">", "|" as other glyphs."""
+    import re
+    import matplotlib.pyplot as plt
+
+    for f in FIGURES[key](both_data):
+        for text in [t.get_text() for t in f.fig.findobj(lambda o: hasattr(o, "get_text"))]:
+            plain = re.sub(r"\$[^$]*\$", "", text)  # mathtext is drawn with the math font, which has these glyphs
+            assert "--" not in plain and not set(plain) & set("_<>|"), (f.name, text)
+        plt.close(f.fig)
 
 
 def test_spread_1d_keeps_order_and_minimum_gap():
@@ -316,7 +365,10 @@ def test_spread_1d_keeps_order_and_minimum_gap():
 def test_cell_and_num_formatting():
     assert num(float("nan")) == "--" and num(None) == "--"
     assert num(-0.5) == "$-0.50$" and num(12345.6, 0) == "$12{,}346$"
-    assert cell(1.234, 1.0, 1.5) == "\\shortstack{$1.23$\\\\{\\scriptsize $[1.00, 1.50]$}}"
+    # top-aligned: the row label lines up with the mean, the interval sits below it
+    assert cell(1.234, 1.0, 1.5) == "\\begin{tabular}[t]{@{}c@{}}$1.23$\\\\{\\scriptsize $[1.00, 1.50]$}\\end{tabular}"
+    assert cell(0.5, -0.001, 1234.5, 2).endswith("{\\scriptsize $[0.00, 1{,}234.50]$}\\end{tabular}")  # no "-0.00"
+    assert num(-0.004) == "$0.00$"
     assert cell(2.0) == "$2.00$"  # no interval with fewer than two seeds
     assert "3/5 reached" in cell(float("nan"), note="3/5 reached")
 

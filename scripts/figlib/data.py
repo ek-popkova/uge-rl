@@ -121,27 +121,34 @@ class ResultsData:
     def baselines(self) -> pd.DataFrame:
         """One row per (policy, condition): means over the test episodes; Wilson 95% interval for the rates (the unit is
         the episode, there is no training seed); returns under every preset; action shares."""
-        rows = []
-        for path in sorted(baselines_dir(self.root).glob("*.csv")):
-            if path.stem == "summary":
-                continue
-            df = add_return_columns(pd.read_csv(path))
-            for name in SUPPLEMENTARY_REWARDS:
-                df[f"return_{name}"] = recompute_return(df, name)
-            for policy, g in df.groupby("policy", sort=False):
-                row = {"policy": policy, "condition": path.stem, **summarize_metrics(g)}
-                for metric, col in RATE_COLUMNS.items():
-                    if col in g:
-                        k = int(g[col].astype(bool).sum())
-                        row[f"{metric}_lo"], row[f"{metric}_hi"] = wilson_interval(k, len(g))
-                rows.append(row)
-        if not rows:
-            return pd.DataFrame(columns=["policy", "condition"])
-        return add_derived_columns(pd.DataFrame(rows))
+        frames = {path.stem: pd.read_csv(path) for path in sorted(baselines_dir(self.root).glob("*.csv"))
+                  if path.stem != "summary"}
+        return summarize_baselines(frames)
 
     def baseline(self, policy: str, condition: str) -> Optional[pd.Series]:
         b = self.baselines
         sel = b[(b["policy"] == policy) & (b["condition"] == condition)] if not b.empty else b
+        return None if sel.empty else sel.iloc[0]
+
+    @property
+    def val_baselines_path(self) -> Path:
+        return self.root / "_analysis" / "baselines_val" / "main.csv"
+
+    @cached_property
+    def val_baselines(self) -> pd.DataFrame:
+        """The scripted baselines on ``VAL_SEEDS`` (the seeds of the validation curves), condition ``main``: one row per
+        policy, summarized like ``baselines``. The episodes are not part of ``results/eval`` (read-only); they are
+        computed once with ``common.evaluate.evaluate`` (the code of ``validate``) and cached in
+        ``results/_analysis/baselines_val/main.csv`` (``compute_val_baselines``)."""
+        if not self.val_baselines_path.exists():
+            if self.per_model.empty:  # nothing to compare with: do not start the simulator
+                return pd.DataFrame(columns=["policy", "condition"])
+            compute_val_baselines(self.val_baselines_path)
+        return summarize_baselines({"main": pd.read_csv(self.val_baselines_path)})
+
+    def val_baseline(self, policy: str) -> Optional[pd.Series]:
+        b = self.val_baselines
+        sel = b[b["policy"] == policy] if not b.empty else b
         return None if sel.empty else sel.iloc[0]
 
     # ---------------------------------------------------------------- training logs
@@ -194,6 +201,44 @@ class ResultsData:
 
     def tuning_logs(self, algo: str) -> dict[str, pd.DataFrame]:
         return load_tuning_val_logs(algo, self.root)
+
+
+def summarize_baselines(frames: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """``{condition: per-episode frame with a policy column}`` -> one row per (policy, condition): means over the
+    episodes (``summarize_metrics``), Wilson 95% interval for the rates, returns under every preset, action shares."""
+    rows = []
+    for condition, df in frames.items():
+        df = add_return_columns(df)
+        for name in SUPPLEMENTARY_REWARDS:
+            df[f"return_{name}"] = recompute_return(df, name)
+        for policy, g in df.groupby("policy", sort=False):
+            row = {"policy": policy, "condition": condition, **summarize_metrics(g)}
+            for metric, col in RATE_COLUMNS.items():
+                if col in g:
+                    k = int(g[col].astype(bool).sum())
+                    row[f"{metric}_lo"], row[f"{metric}_hi"] = wilson_interval(k, len(g))
+            rows.append(row)
+    if not rows:
+        return pd.DataFrame(columns=["policy", "condition"])
+    return add_derived_columns(pd.DataFrame(rows))
+
+
+def compute_val_baselines(path: Path) -> Path:
+    """Run every scripted baseline on all ``VAL_SEEDS`` (condition ``main``, default reward: the same call as
+    ``common.evaluate.validate``) in this process and write the per-episode frame to ``path``. 4 policies x 20 episodes
+    of at most 30 steps (about 2,400 env steps, one to three minutes); runs only if the cache is missing."""
+    from common.baselines import BASELINE_NAMES, make_baseline
+    from common.config import VAL_SEEDS
+    from common.evaluate import evaluate
+
+    frames = []
+    for policy in BASELINE_NAMES:
+        df = evaluate(make_baseline(policy), "main", "default", VAL_SEEDS, workers=1)
+        df.insert(0, "policy", policy)
+        frames.append(df)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pd.concat(frames, ignore_index=True).to_csv(path, index=False)
+    return path
 
 
 def finite(value: Any) -> bool:

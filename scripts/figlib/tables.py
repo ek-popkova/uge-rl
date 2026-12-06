@@ -46,25 +46,42 @@ class Table:
 # ---------------------------------------------------------------------------------------------------------------------
 # Cell formatting
 # ---------------------------------------------------------------------------------------------------------------------
+def _fixed(value: float, digits: int) -> str:
+    """``value`` with ``digits`` decimals and thousands separators; never a negative zero (``-0.00``)."""
+    rounded = round(float(value), digits) + 0.0  # + 0.0 turns -0.0 into 0.0
+    return f"{rounded:,.{digits}f}"
+
+
 def num(value: Any, digits: int = 2, bold: bool = False) -> str:
     """A number in math mode (a real minus sign); ``--`` for NaN / None."""
     if not finite(value):
         return "--"
-    text = f"{float(value):,.{digits}f}".replace(",", "{,}")
+    text = _fixed(value, digits).replace(",", "{,}")
     return f"$\\mathbf{{{text}}}$" if bold else f"${text}$"
 
 
 def cell(mean: Any, lo: Any = None, hi: Any = None, digits: int = 2, bold: bool = False, note: str = "") -> str:
-    """Mean on the first line, ``[low, high]`` (and an optional note) below it in script size."""
+    """Mean on the first line, ``[low, high]`` below it and an optional note on a third line, both in script size.
+    A top-aligned nested tabular: its baseline is the mean's, so the row label lines up with the mean."""
     top = num(mean, digits, bold)
-    parts = []
-    if finite(lo) and finite(hi):
-        parts.append(f"$[{float(lo):,.{digits}f}, {float(hi):,.{digits}f}]$".replace(",", "{,}").replace("{,} ", ", "))
+    lines = [top]
+    if top != "--" and finite(lo) and finite(hi):
+        ci = f"$[{_fixed(lo, digits)}; {_fixed(hi, digits)}]$".replace(",", "{,}").replace(";", ",")
+        lines.append(f"{{\\scriptsize {ci}}}")
     if note:
-        parts.append(note)
-    if not parts or top == "--":
-        return top if not note else f"\\shortstack{{{top}\\\\{{\\scriptsize {note}}}}}"
-    return f"\\shortstack{{{top}\\\\{{\\scriptsize {' '.join(parts)}}}}}"
+        lines.append(f"{{\\scriptsize {note}}}")
+    return top if len(lines) == 1 else "\\begin{tabular}[t]{@{}c@{}}" + "\\\\".join(lines) + "\\end{tabular}"
+
+
+def stack(*lines: str) -> str:
+    """A header cell on several lines, bottom-aligned (keeps the columns narrow)."""
+    # "{}" after the line break: a line starting with "[" (units) would otherwise be read as \\[<length>]
+    return lines[0] if len(lines) == 1 else "\\begin{tabular}[b]{@{}c@{}}" + "\\\\{}".join(lines) + "\\end{tabular}"
+
+
+def model_label(algo: str, reward: str, suffix: str = "") -> str:
+    """One "Model" column (algorithm macro + reward) instead of two: saves a column in every wide table."""
+    return f"{ALGO_TEX.get(algo, algo)} {reward}{suffix}"
 
 
 def stat_cell(row: pd.Series, metric: str, digits: int = 2, bold: bool = False, scale: float = 1.0) -> str:
@@ -75,25 +92,41 @@ def stat_cell(row: pd.Series, metric: str, digits: int = 2, bold: bool = False, 
 
 
 def wrap(colspec: str, header: Sequence[str], body: Sequence[str], size: str = "\\footnotesize", sep: str = "4pt") -> str:
-    """One brace group: ``size``, ``\\tabcolsep``, the booktabs tabular. Raises if a row's cell count differs from the
-    column spec; drops an ``\\addlinespace`` right before a rule."""
+    """One brace group: ``size``, ``\\tabcolsep``, the booktabs table. A column spec with an ``L`` column (a wrapping,
+    ragged-right text column) becomes a ``tabularx`` of ``\\linewidth``, otherwise a ``tabular``. Raises if a row's
+    cell count differs from the column spec; drops an ``\\addlinespace`` right before a rule."""
     body = list(body)
     body = [b for i, b in enumerate(body)
             if not (b == "\\addlinespace" and (i + 1 == len(body) or body[i + 1] == "\\midrule"))]
-    n_cols = len(colspec.replace("@{}", ""))
+    n_cols = sum(colspec.replace("@{}", "").count(c) for c in "lcrL")
     for line in [*header, *body]:
         if line.endswith("\\\\") and "\\multicolumn" not in line and line.count(" & ") + 1 != n_cols:
             raise ValueError(f"row has {line.count(' & ') + 1} cells, column spec {colspec!r} has {n_cols}: {line[:80]}")
-    lines = [HEADER + f"{{{size}\\setlength{{\\tabcolsep}}{{{sep}}}%", f"\\begin{{tabular}}{{{colspec}}}", "\\toprule"]
+    if "L" in colspec:
+        colspec = colspec.replace("L", ">{\\raggedright\\arraybackslash}X")
+        begin, end = f"\\begin{{tabularx}}{{\\linewidth}}{{{colspec}}}", "\\end{tabularx}}"
+    else:
+        begin, end = f"\\begin{{tabular}}{{{colspec}}}", "\\end{tabular}}"
+    lines = [HEADER + f"{{{size}\\setlength{{\\tabcolsep}}{{{sep}}}%", begin, "\\toprule"]
     lines += list(header)
     lines.append("\\midrule")
     lines += body
-    lines += ["\\bottomrule", "\\end{tabular}}", ""]
+    lines += ["\\bottomrule", end, ""]
     return "\n".join(lines)
 
 
 def row(*cells: str) -> str:
     return " & ".join(cells) + " \\\\"
+
+
+def n_columns(header: Sequence[str]) -> int:
+    """Number of columns of a table from its last header row."""
+    return header[-1].count(" & ") + 1
+
+
+def baseline_heading(n: int) -> list[str]:
+    """A rule and a full-width italic heading above the scripted baselines (short row labels keep the column narrow)."""
+    return ["\\midrule", f"\\multicolumn{{{n}}}{{@{{}}l}}{{\\textit{{Scripted baselines}}}} \\\\"]
 
 
 def esc(text: str) -> str:
@@ -112,9 +145,10 @@ def _rewards_in(stats: pd.DataFrame) -> list[str]:
 # ---------------------------------------------------------------------------------------------------------------------
 # T1 main results
 # ---------------------------------------------------------------------------------------------------------------------
-T1_METRICS = [("return_own", "Return\\textsuperscript{a}", 2), ("crash_rate", "Crash rate", 2),
-              ("completion_rate", "Completion", 2), ("mean_speed", "Speed [m/s]", 2), ("distance_m", "Distance [m]", 0),
-              ("lane_changes", "Lane changes", 2), ("overtakes_per_km", "Overtakes/km", 2)]
+T1_METRICS = [("return_own", stack("Return\\textsuperscript{a}"), 2), ("crash_rate", stack("Crash", "rate"), 2),
+              ("completion_rate", stack("Com-", "pletion"), 2), ("mean_speed", stack("Speed", "[m/s]"), 2),
+              ("distance_m", stack("Distance", "[m]"), 0), ("lane_changes", stack("Lane", "changes"), 2),
+              ("overtakes_per_km", stack("Overtakes", "per km"), 2)]
 
 
 def table_main_results(data: ResultsData, condition: str = "main") -> list[Table]:
@@ -122,14 +156,14 @@ def table_main_results(data: ResultsData, condition: str = "main") -> list[Table
     if stats.empty:
         log.info("T1: no main-grid test results, skipped")
         return []
-    header = [row("Algorithm", "Reward", *[h for _, h, _ in T1_METRICS])]
+    header = [row("Model", *[h for _, h, _ in T1_METRICS])]
     body = []
     for algo in _algos(stats):
         for reward in _rewards_in(stats[stats["algorithm"] == algo]):
             s = stats[(stats["algorithm"] == algo) & (stats["train_reward"] == reward)].iloc[0]
-            body.append(row(ALGO_TEX.get(algo, algo), reward, *[stat_cell(s, m, d) for m, _, d in T1_METRICS]))
+            body.append(row(model_label(algo, reward), *[stat_cell(s, m, d) for m, _, d in T1_METRICS]))
         body.append("\\addlinespace")
-    body.append("\\midrule")
+    body += baseline_heading(n_columns(header))
     for policy in BASELINE_ORDER:
         b = data.baseline(policy, condition)
         if b is None:
@@ -137,9 +171,9 @@ def table_main_results(data: ResultsData, condition: str = "main") -> list[Table
         cells = []
         for m, _, d in T1_METRICS:
             cells.append("--" if m == "return_own" else stat_cell(b, m, d))
-        body.append(row("Baseline", policy, *cells))
+        body.append(row(policy, *cells))
     n = int(stats["return_own_n"].max())
-    tex = wrap("@{}ll" + "c" * len(T1_METRICS) + "@{}", header, body)
+    tex = wrap("@{}l" + "c" * len(T1_METRICS) + "@{}", header, body, size="\\small", sep="3.5pt")
     caption = (f"Test results on the condition \\code{{{condition}}} (100 test episodes per model): mean over {n} "
                "training seeds with the 95\\% Student-$t$ interval below it; scripted baselines: mean over the episodes "
                "with the Wilson 95\\% interval for rates. \\textsuperscript{a}Return under the reward the model was "
@@ -151,8 +185,9 @@ def table_main_results(data: ResultsData, condition: str = "main") -> list[Table
 # ---------------------------------------------------------------------------------------------------------------------
 # T2 reward design: every model scored under every preset
 # ---------------------------------------------------------------------------------------------------------------------
-T2_BEHAVIOUR = [("crash_rate", "Crash rate", 2), ("mean_speed", "Speed [m/s]", 2), ("lane_changes", "Lane ch.", 2),
-                ("rightmost_lane_share", "Right lane", 2)]
+T2_RETURN_DIGITS = 1  # one decimal keeps the 8 interval columns inside the text width (T1 keeps two)
+T2_BEHAVIOUR = [("crash_rate", stack("Crash", "rate"), 2), ("mean_speed", stack("Speed", "[m/s]"), 1),
+                ("lane_changes", stack("Lane", "changes"), 2), ("rightmost_lane_share", stack("Right", "lane"), 2)]
 
 
 def table_reward_design(data: ResultsData, condition: str = "main") -> list[Table]:
@@ -163,11 +198,12 @@ def table_reward_design(data: ResultsData, condition: str = "main") -> list[Tabl
         log.info("T2: no test results, skipped")
         return []
     presets = list(REWARDS)
+    n_ret, n_beh = len(presets), len(T2_BEHAVIOUR)
     header = [
-        row("", "", f"\\multicolumn{{{len(presets)}}}{{c}}{{Return under preset}}",
-            f"\\multicolumn{{{len(T2_BEHAVIOUR)}}}{{c}}{{Behaviour}}"),
-        f"\\cmidrule(lr){{3-{2 + len(presets)}}}\\cmidrule(l){{{3 + len(presets)}-{2 + len(presets) + len(T2_BEHAVIOUR)}}}",
-        row("Algorithm", "Trained on", *presets, *[h for _, h, _ in T2_BEHAVIOUR]),
+        row("", f"\\multicolumn{{{n_ret}}}{{c}}{{Return under preset}}",
+            f"\\multicolumn{{{n_beh}}}{{c}}{{Behaviour}}"),
+        f"\\cmidrule(lr){{2-{1 + n_ret}}}\\cmidrule(l){{{2 + n_ret}-{1 + n_ret + n_beh}}}",
+        row(stack("Model", "(trained on)"), *presets, *[h for _, h, _ in T2_BEHAVIOUR]),
     ]
     body = []
     for algo in _algos(stats):
@@ -175,18 +211,18 @@ def table_reward_design(data: ResultsData, condition: str = "main") -> list[Tabl
         for role in ("main", "supplementary"):
             for reward in _rewards_in(sub[sub["role"] == role]):
                 s = sub[(sub["role"] == role) & (sub["train_reward"] == reward)].iloc[0]
-                label = reward + (" (supp.)" if role == "supplementary" else "")
-                body.append(row(ALGO_TEX.get(algo, algo), label,
-                                *[stat_cell(s, f"return_{p}", 2, bold=(p == reward)) for p in presets],
+                body.append(row(model_label(algo, reward, " (supp.)" if role == "supplementary" else ""),
+                                *[stat_cell(s, f"return_{p}", T2_RETURN_DIGITS, bold=(p == reward)) for p in presets],
                                 *[stat_cell(s, m, d) for m, _, d in T2_BEHAVIOUR]))
         body.append("\\addlinespace")
-    body.append("\\midrule")
+    body += baseline_heading(n_columns(header))
     for policy in BASELINE_ORDER:
         b = data.baseline(policy, condition)
         if b is not None:
-            body.append(row("Baseline", policy, *[num(b[f"return_{p}"]) for p in presets],
+            body.append(row(policy, *[num(b[f"return_{p}"], T2_RETURN_DIGITS) for p in presets],
                             *[stat_cell(b, m, d) for m, _, d in T2_BEHAVIOUR]))
-    tex = wrap("@{}ll" + "c" * (len(presets) + len(T2_BEHAVIOUR)) + "@{}", header, body, sep="3pt")
+    # 8 interval columns: \small is 36 pt wider than the text width, so this one table uses \footnotesize
+    tex = wrap("@{}l" + "c" * (n_ret + n_beh) + "@{}", header, body, size="\\footnotesize", sep="3pt")
     caption = (f"Reward design on the test condition \\code{{{condition}}}: every model scored under all four reward "
                "presets (returns recomputed from the episode components) next to its behaviour; bold = the preset the "
                "model was trained with. Mean over training seeds with 95\\% Student-$t$ interval. The supplementary "
@@ -204,40 +240,41 @@ def table_conditions(data: ResultsData) -> list[Table]:
     if stats.empty:
         log.info("T-conditions: no main-grid test results, skipped")
         return []
-    blocks = [("crash_rate", "Crash rate", conds, 2), ("crashes_per_km", "Crashes / km", ["main", "long"], 3),
-              ("mean_speed", "Speed [m/s]", conds, 2)]
-    ncols = sum(len(c) for _, _, c, _ in blocks)
-    header, rules, col = [], [], 3
-    groups = []
-    for _, label, cs, _ in blocks:
+    # (metric, header, conditions, digits, scale): crashes per 100 km keep the numbers short
+    blocks = [("crash_rate", "Crash rate", conds, 2, 1.0), ("crashes_per_km", "Crashes / 100 km", ["main", "long"], 1, 100.0),
+              ("mean_speed", "Speed [m/s]", conds, 2, 1.0)]
+    ncols = sum(len(c) for _, _, c, _, _ in blocks)
+    rules, col, groups = [], 2, []
+    for _, label, cs, _, _ in blocks:
         groups.append(f"\\multicolumn{{{len(cs)}}}{{c}}{{{label}}}")
         rules.append(f"\\cmidrule(lr){{{col}-{col + len(cs) - 1}}}")
         col += len(cs)
-    header = [row("", "", *groups), "".join(rules),
-              row("Algorithm", "Reward", *[f"\\code{{{c}}}" for _, _, cs, _ in blocks for c in cs])]
+    header = [row("", *groups), "".join(rules),
+              row("Model", *[f"\\code{{{c}}}" for _, _, cs, _, _ in blocks for c in cs])]
     body = []
     for algo in _algos(stats):
         for reward in _rewards_in(stats[stats["algorithm"] == algo]):
             cells = []
-            for metric, _, cs, d in blocks:
+            for metric, _, cs, d, scale in blocks:
                 for c in cs:
                     s = stats[(stats["algorithm"] == algo) & (stats["train_reward"] == reward) & (stats["condition"] == c)]
-                    cells.append(stat_cell(s.iloc[0], metric, d) if not s.empty else "--")
-            body.append(row(ALGO_TEX.get(algo, algo), reward, *cells))
+                    cells.append(stat_cell(s.iloc[0], metric, d, scale=scale) if not s.empty else "--")
+            body.append(row(model_label(algo, reward), *cells))
         body.append("\\addlinespace")
-    body.append("\\midrule")
+    body += baseline_heading(n_columns(header))
     for policy in BASELINE_ORDER:
         cells = []
-        for metric, _, cs, d in blocks:
+        for metric, _, cs, d, scale in blocks:
             for c in cs:
                 b = data.baseline(policy, c)
-                cells.append(stat_cell(b, metric, d) if b is not None else "--")
-        body.append(row("Baseline", policy, *cells))
-    tex = wrap("@{}ll" + "c" * ncols + "@{}", header, body, sep="3pt")
+                cells.append(stat_cell(b, metric, d, scale=scale) if b is not None else "--")
+        body.append(row(policy, *cells))
+    tex = wrap("@{}l" + "c" * ncols + "@{}", header, body, size="\\small", sep="2.3pt")
     caption = ("Robustness to the episode length and the simulation frequency: main-grid models on \\code{main} "
                "(30\\,s, 5\\,Hz), \\code{long} (60\\,s episodes) and \\code{precise} (15\\,Hz physics, collisions between "
-               "other vehicles enabled). Crashes per km (ratio of sums) compare the two episode lengths fairly. Mean over "
-               "training seeds with 95\\% Student-$t$ interval; baselines with the Wilson interval for the crash rate.")
+               "other vehicles enabled). Crashes per 100\\,km (ratio of sums) compare the two episode lengths fairly. "
+               "Mean over training seeds with 95\\% Student-$t$ interval; baselines with the Wilson interval for the "
+               "crash rate.")
     return [Table("tab_conditions", tex, caption)]
 
 
@@ -279,8 +316,9 @@ def table_cost(data: ResultsData) -> list[Table]:
         log.info("T3: no finished main-grid runs, skipped")
         return []
     levels = list(TARGET_PERFORMANCE)
-    header = [row("Algorithm", "Reward", "Plateau", *[f"\\code{{{esc(l)}}}" for l in levels], "Updates / step",
-                  "Samples / step", "Parameters")]
+    header = [row("Model", stack("Plateau", "[$10^3$ steps]"),
+                  *[stack(f"\\code{{{esc(l)}}}", "[$10^3$ steps]") for l in levels], stack("Updates", "per step"),
+                  stack("Samples", "per step"), "Parameters")]
     body = []
     for algo in [a for a in ALGORITHMS if a in set(cas["algorithm"])]:
         n_params = data.n_parameters(algo)
@@ -289,7 +327,7 @@ def table_cost(data: ResultsData) -> list[Table]:
             upd = _cost_row(cas, algo, reward, "gradient_updates_per_env_step")
             smp = _cost_row(cas, algo, reward, "samples_per_env_step")
             body.append(row(
-                ALGO_TEX.get(algo, algo), reward,
+                model_label(algo, reward),
                 _steps_cell(_cost_row(cas, algo, reward, "steps_to_plateau"), plateau=True),
                 *[_steps_cell(_cost_row(cas, algo, reward, f"steps_to_{l}")) for l in levels],
                 num(upd["mean"], 3) if upd is not None else "--",
@@ -299,7 +337,7 @@ def table_cost(data: ResultsData) -> list[Table]:
         body.append("\\addlinespace")
     if body and body[-1] == "\\addlinespace":
         body.pop()
-    tex = wrap("@{}ll" + "c" * (len(levels) + 4) + "@{}", header, body)
+    tex = wrap("@{}l" + "c" * (len(levels) + 4) + "@{}", header, body, size="\\small")
     caption = ("Hardware-independent training cost of the main grid (from \\code{val\\_log.csv} and "
                "\\code{run\\_meta.json}). Plateau and target levels: env steps [$10^3$] to the pre-registered plateau "
                "of the return and to the first of three consecutive validation points meeting each target level; mean "
@@ -340,7 +378,7 @@ def table_tuning(data: ResultsData) -> list[Table]:
             body.append(row(f"\\code{{{esc(t['config'])}}}", _overrides_of(data, algo, t["config"]),
                             num(t["criterion"], 2, bold=bool(t["chosen"])), num(t["crash_rate"], 2),
                             num(last["mean_speed"].mean(), 2), "$\\checkmark$" if t["chosen"] else ""))
-        tex = wrap("@{}llcccc@{}", header, body)
+        tex = wrap("@{}llcccc@{}", header, body, size="\\small")
         caption = (f"{ALGO_TEX.get(algo, algo)} tuning (one run per configuration, seed {PILOT_RUN_SEED}, reward "
                    f"\\code{{{TUNING_REWARD}}}, validation seeds only). \\textsuperscript{{a}}Mean return under the "
                    f"\\code{{{TUNING_REWARD}}} preset over the last {TUNING_CRITERION_LAST_POINTS} validation points; "
@@ -400,7 +438,7 @@ def table_hyperparameters(data: Optional[ResultsData] = None) -> list[Table]:
         ("Actor / critic", "", na, "shared trunk" if p.ppo_shared_trunk else "separate networks"),
     ]
     body = ["\\midrule" if r is None else row(*r) for r in rows_]
-    tex = wrap("@{}llll@{}", [row("Parameter", "Symbol", "\\ddqn{}", "\\ppo{}")], body, size="\\small", sep="6pt")
+    tex = wrap("@{}llLL@{}", [row("Parameter", "Symbol", "\\ddqn{}", "\\ppo{}")], body, size="\\small", sep="5pt")
     caption = ("Final hyper-parameters (defaults of \\code{DDQNConfig} and \\code{PPOConfig} in "
                "\\code{common/train\\_config.py}, frozen after tuning).")
     return [Table("tab_hyperparameters", tex, caption)]
@@ -425,26 +463,30 @@ def table_supplementary(data: ResultsData) -> list[Table]:
     if not rows_:
         log.info("T6: no supplementary runs, skipped")
         return []
-    metrics = [("return_balanced", "Return (bal.)", 2), ("return_own", "Return (own)", 2), ("crash_rate", "Crash rate", 2),
-               ("mean_speed", "Speed [m/s]", 2), ("lane_changes", "Lane ch.", 2)]
-    header = [row("Run", "Reward", "$n$", *[h for _, h, _ in metrics], "Updates")]
+    metrics = [("return_balanced", stack("Return", "(balanced)"), 2), ("return_own", stack("Return", "(own)"), 2),
+               ("crash_rate", stack("Crash", "rate"), 2), ("mean_speed", stack("Speed", "[m/s]"), 2),
+               ("lane_changes", stack("Lane", "changes"), 2)]
+    header = [row("Run (training reward)", "$n$", *[h for _, h, _ in metrics], "Updates")]
     body, prev = [], None
     for r in rows_:
         if prev is not None and r["group"] != prev:
             body.append("\\addlinespace")
         prev = r["group"]
         s = seed_stats(r["rows"]).iloc[0]
-        label = esc(r["label"]).replace("$c\\_{\\mathrm{ent}}", "$c_{\\mathrm{ent}}")
+        label = esc(r["label"])
+        if r["reward"] not in r["label"]:  # the reward is part of the label of every row
+            label += f" ({r['reward']})"
         if r["undertrained"]:
-            label += " (undertrained)"
+            label += ", undertrained"
         upd = _n_updates(data, r["algo"], r["reward"], r["variant"], r["seeds"])
-        body.append(row(label, r["reward"], f"{len(r['rows'])}", *[stat_cell(s, m, d) for m, _, d in metrics],
+        body.append(row(label, f"{len(r['rows'])}", *[stat_cell(s, m, d) for m, _, d in metrics],
                         _int(int(upd)) if upd is not None else "--"))
-    tex = wrap("@{}llc" + "c" * len(metrics) + "r@{}", header, body, sep="3pt")
+    tex = wrap("@{}Lc" + "c" * len(metrics) + "r@{}", header, body, size="\\small", sep="3pt")
     caption = ("Supplementary experiments on the test condition \\code{main} (numbers behind \\cref{fig:supplementary}; "
                "outside the \\ddqn{} vs \\ppo{} comparison). Each block starts with the main-grid runs of the same "
-               "reward and seeds. Return (bal.): under the \\code{balanced} preset for every model; return (own): under "
-               "the training reward. Updates: optimizer steps per run. Mean over seeds with 95\\% Student-$t$ interval.")
+               "reward and seeds. Return (balanced): under the \\code{balanced} preset for every model; return (own): "
+               "under the training reward. Updates: optimizer steps per run. Mean over seeds with 95\\% Student-$t$ "
+               "interval.")
     return [Table("tab_supplementary", tex, caption)]
 
 

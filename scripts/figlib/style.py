@@ -109,7 +109,10 @@ def apply_style() -> None:
     """rcParams of the visual system: 8-9 pt text, light grid, no top / right spines, embedded TrueType fonts."""
     serif = _serif_font()
     plt.rcParams.update({
-        "font.family": "serif" if serif else "sans-serif",
+        # cmr10 is OT1-encoded: it lacks the en dash, minus and multiplication sign, and draws "_", "<", ">" and "|" as
+        # other glyphs. A family LIST makes matplotlib fall back per glyph to DejaVu Serif for the missing ones; figure
+        # text never uses "_", "<", ">" or "|" (see ``tests/test_make_figures.py``).
+        "font.family": serif + ["DejaVu Serif"] if serif else ["DejaVu Sans"],
         "font.serif": serif + ["DejaVu Serif"],
         "font.sans-serif": ["DejaVu Sans"],
         "mathtext.fontset": "cm",

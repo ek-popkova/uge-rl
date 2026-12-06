@@ -5,20 +5,23 @@ One section per figure / table: suggested label, how to include it, a factual dr
 ## f1_tradeoff
 
 - label: `fig:tradeoff`
+- placement: results chapter
 - include: `\includegraphics[width=\textwidth]{f1_tradeoff}`
 
-Speed--safety trade-off on the test condition \code{main} (100 test episodes per model). (a) all policies; (b) zoom on the 25 trained models. Colour = training reward, marker = algorithm; small points are single training seeds, large points the mean over seeds with 95\% Student-$t$ intervals in both directions; open markers are the supplementary \code{speed} preset. Grey markers are the scripted baselines. Shaded: regions of the pre-registered target levels (crash rate and mean speed bounds; the targets themselves are evaluated on the validation seeds).
+Speed--safety trade-off on the test condition \code{main} (100 test episodes per model). (a) all policies; (b) zoom on the 25 trained models. Colour = training reward, marker = algorithm; small points are single training seeds, large points the mean over seeds with 95\% Student-$t$ intervals in both directions; open markers are the supplementary \code{speed} preset. Grey markers are the scripted baselines. Shaded: regions of the pre-registered target levels (crash rate and mean speed bounds; the targets themselves are evaluated on the validation seeds). Displayed intervals are clipped to the valid range of the metric (rates in [0, 1], counts $\geq 0$).
 
 ## f2_learning_curves
 
 - label: `fig:learning-curves`
+- placement: results chapter
 - include: `\includegraphics[width=\textwidth]{f2_learning_curves}`
 
-Learning curves of the main grid on the validation seeds (20 episodes per point, every 12{,}000 env steps): mean over 5 training seeds with 95\% Student-$t$ band. (a) return under the reward the model was trained with (scales differ between presets); (b) mean speed; (c) crash rate; (d) lane changes per episode. Triangles: mean step of the pre-registered plateau of the return (\code{steps\_to\_plateau}). Dashed grey lines: scripted baselines on the test condition \code{main}.
+Learning curves of the main grid; curves and baselines are on the validation seeds (20 episodes per point, every 12{,}000 env steps). Mean over 5 training seeds with 95\% Student-$t$ band. (a) return gain over the \code{slower} baseline: the return under the reward the model was trained with minus the return of \code{slower} under the same reward on the same seeds, so all presets share one scale (0 = as good as always braking); (b) mean speed; (c) crash rate; (d) lane changes per episode. Triangles: mean step of the pre-registered plateau of the return (\code{steps\_to\_plateau}). Dashed grey lines: scripted baselines. Displayed intervals are clipped to the valid range of the metric (rates in [0, 1], counts $\geq 0$).
 
 ## f3_actions
 
 - label: `fig:actions`
+- placement: results chapter
 - include: `\includegraphics[width=\textwidth]{f3_actions}`
 
 Share of the five meta-actions on the test condition \code{main}: mean over training seeds of each model's action shares (numbers in \%, shown for shares of at least 6\%), the supplementary \code{speed} preset and the scripted baselines.
@@ -26,48 +29,63 @@ Share of the five meta-actions on the test condition \code{main}: mean over trai
 ## f4_density
 
 - label: `fig:density`
+- placement: results chapter
 - include: `\includegraphics[width=\textwidth]{f4_density}`
 
-Generalisation to unseen traffic densities: (a) mean speed and (b) crash rate of the main-grid models (trained on the medium density) on the low, medium and high density test conditions; mean over 5 training seeds with 95\% Student-$t$ intervals. Grey dashed lines: scripted baselines (100 test episodes each).
+Generalisation to unseen traffic densities: (a) mean speed and (b) crash rate of the main-grid models (trained on the medium density) on the low, medium and high density test conditions; mean over 5 training seeds with 95\% Student-$t$ intervals. Grey dashed lines: scripted baselines (100 test episodes each). In (b) the axis shows the range of the trained models; baselines above it are drawn as arrows at the top edge with their crash rate printed. Displayed intervals are clipped to the valid range of the metric (rates in [0, 1], counts $\geq 0$).
 
 ## f5_sensitivity
 
 - label: `fig:sensitivity`
+- placement: results chapter
 - include: `\includegraphics[width=\textwidth]{f5_sensitivity}`
 
-Hyper-parameter sensitivity (reward \code{balanced}, test condition \code{main}, seeds 0--2): return under the \code{balanced} preset (top) and mean speed (bottom) for one parameter varied at a time. Large points: mean over 3 seeds with 95\% Student-$t$ interval; small points: single seeds. The shaded band and dashed line are the base value (the main-grid runs with the same seeds), which is not re-run.
+Hyper-parameter sensitivity, return under the \code{balanced} preset (reward \code{balanced}, test condition \code{main}, seeds 0--2), one parameter varied at a time. Large points: mean over 3 seeds with 95\% Student-$t$ interval; small points: single seeds. The shaded band and dashed line are the base value (the main-grid runs with the same seeds), which is not re-run.
+
+## f5b_sensitivity_speed
+
+- label: `fig:sensitivity-speed`
+- placement: appendix
+- include: `\includegraphics[width=\textwidth]{f5b_sensitivity_speed}`
+
+Hyper-parameter sensitivity, mean speed (reward \code{balanced}, test condition \code{main}, seeds 0--2), one parameter varied at a time. Large points: mean over 3 seeds with 95\% Student-$t$ interval; small points: single seeds. The shaded band and dashed line are the base value (the main-grid runs with the same seeds), which is not re-run.
 
 ## f6_supplementary
 
 - label: `fig:supplementary`
+- placement: results chapter
 - include: `\includegraphics[width=\textwidth]{f6_supplementary}`
 
-Supplementary experiments on the test condition \code{main} (outside the \ddqn{} vs \ppo{} comparison): (a) return under the \code{balanced} preset (recomputed from the episode components for every model) and (b) mean speed; filled markers: main-grid runs with the same seeds (reference), open markers: supplementary variants; mean over seeds with 95\% Student-$t$ interval, small points: single seeds. The A2C-like variant makes only one full-batch gradient step per 2{,}000-step rollout and is undertrained (grey row, dashed interval).
+Supplementary experiments on the test condition \code{main} (outside the \ddqn{} vs \ppo{} comparison): (a) return under the \code{balanced} preset (recomputed from the episode components for every model) and (b) mean speed; filled markers: main-grid runs with the same seeds (reference), open markers: supplementary variants; mean over seeds with 95\% Student-$t$ interval, small points: single seeds. The A2C-like variant makes only one full-batch gradient step per 2{,}000-step rollout and is undertrained (grey row): the axes show the range of the other rows, its interval runs past the edges (arrows) and its mean and interval are printed. Displayed intervals are clipped to the valid range of the metric (rates in [0, 1], counts $\geq 0$).
 
 ## f7_diagnostics_ppo
 
 - label: `fig:diagnostics-ppo`
+- placement: appendix
 - include: `\includegraphics[width=\textwidth]{f7_diagnostics_ppo}`
 
-PPO training diagnostics of the main grid from \code{update\_log.csv}, averaged per seed over bins of 6{,}000 env steps, then mean over 5 seeds with 95\% Student-$t$ band. (a) policy entropy (dashed: uniform policy over the five actions); (b) exact mean KL divergence between the policies before and after each update; (c) fraction of clipped probability ratios; (d) explained variance of the critic.
+PPO training diagnostics of the main grid from \code{update\_log.csv}, averaged per seed over bins of 6{,}000 env steps, then mean over 5 seeds with 95\% Student-$t$ band. (a) policy entropy (dashed: uniform policy over the five actions); (b) exact mean KL divergence between the policies before and after each update; (c) fraction of clipped probability ratios; (d) explained variance of the critic. Displayed intervals are clipped to the valid range of the metric (rates in [0, 1], counts $\geq 0$).
 
 ## f8_frames
 
 - label: `fig:frames`
+- placement: results chapter
 - include: `\includegraphics[width=\textwidth]{f8_frames}`
 
-Frames of the same test episodes (seeds 10000, 10001, 10012, condition \code{main}) driven by PPO balanced (training seed 0) and by PPO speed (supplementary) (training seed 0) (frame border = reward colour), final checkpoints, deterministic actions. The camera follows the green ego vehicle; traffic drives to the right. Frames at 3 evenly spaced time points; the last frame is the end of the episode. The first 2 episodes are those in which both models complete the episode and the second passes the most vehicles more than the first; the last one is a failure case (the first test seed in which one model crashes). Full videos: appendix.
+Frames of the same test episodes (condition \code{main}) driven by PPO balanced (training seed 0) and by PPO speed (supplementary) (training seed 0) (frame border = reward colour), final checkpoints, deterministic actions; each frame is cropped around the green ego vehicle (traffic drives to the right) and labelled with the time, the ego speed and lane. Speed, lane and overtakes come from a replay of the same seeds without rendering (identical to the test episodes: same length and outcome). Seeds 10000, 10001: both models complete the episode and the second passes the most vehicles more than the first; shown are the steps around its first overtake, the same steps for both models. Seed 10012 (failure case): the last steps up to the crash. Full videos: appendix.
 
 ## tab_conditions
 
 - label: `tab:conditions`
+- placement: results chapter
 - include: `\input{generated/tab_conditions}`
 
-Robustness to the episode length and the simulation frequency: main-grid models on \code{main} (30\,s, 5\,Hz), \code{long} (60\,s episodes) and \code{precise} (15\,Hz physics, collisions between other vehicles enabled). Crashes per km (ratio of sums) compare the two episode lengths fairly. Mean over training seeds with 95\% Student-$t$ interval; baselines with the Wilson interval for the crash rate.
+Robustness to the episode length and the simulation frequency: main-grid models on \code{main} (30\,s, 5\,Hz), \code{long} (60\,s episodes) and \code{precise} (15\,Hz physics, collisions between other vehicles enabled). Crashes per 100\,km (ratio of sums) compare the two episode lengths fairly. Mean over training seeds with 95\% Student-$t$ interval; baselines with the Wilson interval for the crash rate.
 
 ## tab_cost
 
 - label: `tab:cost`
+- placement: results chapter
 - include: `\input{generated/tab_cost}`
 
 Hardware-independent training cost of the main grid (from \code{val\_log.csv} and \code{run\_meta.json}). Plateau and target levels: env steps [$10^3$] to the pre-registered plateau of the return and to the first of three consecutive validation points meeting each target level; mean over the seeds that reached it with 95\% Student-$t$ interval, $k/n$ = seeds that reached it, cens. = plateau inside the last 20\% of training. Updates / step: optimizer steps per env step; samples / step: per-sample gradient evaluations per env step. Parameters: total (per network). Wall times are not compared between the algorithms (different machines).
@@ -75,6 +93,7 @@ Hardware-independent training cost of the main grid (from \code{val\_log.csv} an
 ## tab_hyperparameters
 
 - label: `tab:hyperparameters`
+- placement: appendix
 - include: `\input{generated/tab_hyperparameters}`
 
 Final hyper-parameters (defaults of \code{DDQNConfig} and \code{PPOConfig} in \code{common/train\_config.py}, frozen after tuning).
@@ -82,6 +101,7 @@ Final hyper-parameters (defaults of \code{DDQNConfig} and \code{PPOConfig} in \c
 ## tab_main_results
 
 - label: `tab:main-results`
+- placement: results chapter
 - include: `\input{generated/tab_main_results}`
 
 Test results on the condition \code{main} (100 test episodes per model): mean over 5 training seeds with the 95\% Student-$t$ interval below it; scripted baselines: mean over the episodes with the Wilson 95\% interval for rates. \textsuperscript{a}Return under the reward the model was trained with; comparable only within one reward preset (\cref{tab:reward-design}). The $t$-interval of a rate can extend below 0 when almost no seed crashes.
@@ -89,6 +109,7 @@ Test results on the condition \code{main} (100 test episodes per model): mean ov
 ## tab_reward_design
 
 - label: `tab:reward-design`
+- placement: results chapter
 - include: `\input{generated/tab_reward_design}`
 
 Reward design on the test condition \code{main}: every model scored under all four reward presets (returns recomputed from the episode components) next to its behaviour; bold = the preset the model was trained with. Mean over training seeds with 95\% Student-$t$ interval. The supplementary \code{speed} preset is outside the \ddqn{} vs \ppo{} comparison.
@@ -96,13 +117,15 @@ Reward design on the test condition \code{main}: every model scored under all fo
 ## tab_supplementary
 
 - label: `tab:supplementary`
+- placement: results chapter
 - include: `\input{generated/tab_supplementary}`
 
-Supplementary experiments on the test condition \code{main} (numbers behind \cref{fig:supplementary}; outside the \ddqn{} vs \ppo{} comparison). Each block starts with the main-grid runs of the same reward and seeds. Return (bal.): under the \code{balanced} preset for every model; return (own): under the training reward. Updates: optimizer steps per run. Mean over seeds with 95\% Student-$t$ interval.
+Supplementary experiments on the test condition \code{main} (numbers behind \cref{fig:supplementary}; outside the \ddqn{} vs \ppo{} comparison). Each block starts with the main-grid runs of the same reward and seeds. Return (balanced): under the \code{balanced} preset for every model; return (own): under the training reward. Updates: optimizer steps per run. Mean over seeds with 95\% Student-$t$ interval.
 
 ## tab_tuning_ppo
 
 - label: `tab:tuning-ppo`
+- placement: appendix
 - include: `\input{generated/tab_tuning_ppo}`
 
 \ppo{} tuning (one run per configuration, seed 99, reward \code{balanced}, validation seeds only). \textsuperscript{a}Mean return under the \code{balanced} preset over the last 3 validation points; crash rate and speed over the same points. Selection by the pre-registered rule (highest criterion, ties by lower crash rate).

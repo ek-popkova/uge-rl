@@ -34,7 +34,7 @@ from common.train_config import (
     SUPPLEMENTARY_RUNS,
     expand_sensitivity_grid,
 )
-from scripts.figlib.data import ResultsData, finite, nanmean, seed_stats
+from scripts.figlib.data import ResultsData, finite, nanmean, return_column, seed_stats
 from scripts.figlib.labels import PointLabel, place_labels, spread_1d
 from scripts.figlib.style import (
     ACTION_COLORS,
@@ -80,12 +80,50 @@ def _note_algorithms(figure: str, algos: list[str]) -> None:
                  ", ".join(algo_label(a) for a in missing))
 
 
+# Valid ranges of bounded metrics. FIGURES clip the displayed interval to them (a t-interval over a few seeds of a rate
+# near 0 can reach below 0); the TABLES keep the protocol's unclipped t-interval.
+UNIT_METRICS = {"crash_rate", "completion_rate", "near_miss_rate", "rightmost_lane_share", "clip_fraction"}
+NON_NEGATIVE_METRICS = {"lane_changes", "overtakes", "overtakes_per_km", "crashes_per_km", "lane_change_reversals",
+                        "n_speed_changes", "distance_m", "mean_speed", "entropy", "approx_kl", "kl_after_update",
+                        "epsilon", "grad_norm", "td_loss"}
+CLIP_NOTE = "Displayed intervals are clipped to the valid range of the metric (rates in [0, 1], counts $\\geq 0$)."
+
+
+def valid_range(metric: str) -> tuple[float, float]:
+    if metric in UNIT_METRICS or metric.startswith("share_"):
+        return 0.0, 1.0
+    if metric in NON_NEGATIVE_METRICS:
+        return 0.0, math.inf
+    if metric == "explained_variance":
+        return -math.inf, 1.0
+    return -math.inf, math.inf
+
+
+def clip_interval(metric: str, lo, hi):
+    """``(lo, hi)`` clipped to ``valid_range(metric)`` (scalars or arrays; NaN stays NaN)."""
+    a, b = valid_range(metric)
+    return np.clip(lo, a, b), np.clip(hi, a, b)
+
+
 def _ci_err(row: pd.Series, metric: str) -> Optional[np.ndarray]:
-    """``[[mean - lo], [hi - mean]]`` for ``errorbar``; None without an interval (fewer than two seeds)."""
+    """``[[mean - lo], [hi - mean]]`` for ``errorbar``, the interval clipped to the valid range; None without an
+    interval (fewer than two seeds)."""
     lo, hi, m = row.get(f"{metric}_lo"), row.get(f"{metric}_hi"), row.get(metric)
     if not (finite(lo) and finite(hi)):
         return None
-    return np.array([[m - lo], [hi - m]])
+    lo, hi = clip_interval(metric, float(lo), float(hi))
+    return np.array([[max(m - lo, 0.0)], [max(hi - m, 0.0)]])
+
+
+def _band(ax, x, curve: pd.DataFrame, metric: str, color: str, shift: float = 0.0) -> None:
+    """95% band of a learning curve, clipped to the valid range of ``metric`` (before an optional shift)."""
+    lo, hi = clip_interval(metric, curve["ci_low"].to_numpy(float), curve["ci_high"].to_numpy(float))
+    ax.fill_between(x, lo - shift, hi - shift, color=color, alpha=BAND_ALPHA, lw=0, zorder=2)
+
+
+def dash_span(seeds) -> str:
+    """Seed range for FIGURE text with a real en dash (``0–2``); LaTeX text uses ``--`` (``_seed_span``)."""
+    return _seed_span(seeds).replace("--", "–")
 
 
 def _dot_ci(ax, x, y, xerr, yerr, color, marker, supplementary=False, size=6.5, zorder=4, lw=1.1, dashed=False):
@@ -173,8 +211,10 @@ def fig_tradeoff(data: ResultsData, condition: str = "main") -> list[Figure]:
     # (b) zoom on the trained models (seeds and intervals), never narrower than 1 m/s x 0.06
     lo_x = np.nanmin(np.concatenate([model_x, stats["mean_speed_lo"].to_numpy(float)]))
     hi_x = np.nanmax(np.concatenate([model_x, stats["mean_speed_hi"].to_numpy(float)]))
-    lo_y = np.nanmin(np.concatenate([model_y, stats["crash_rate_lo"].to_numpy(float)]))
-    hi_y = np.nanmax(np.concatenate([model_y, stats["crash_rate_hi"].to_numpy(float)]))
+    crash_lo, crash_hi = clip_interval("crash_rate", stats["crash_rate_lo"].to_numpy(float),
+                                       stats["crash_rate_hi"].to_numpy(float))
+    lo_y = np.nanmin(np.concatenate([model_y, crash_lo]))
+    hi_y = np.nanmax(np.concatenate([model_y, crash_hi]))
     span_x, span_y = max(hi_x - lo_x, 1.0), max(hi_y - lo_y, 0.06)
     zoom_x = ((lo_x + hi_x) / 2 - 0.62 * span_x, (lo_x + hi_x) / 2 + 0.62 * span_x)
     zoom_y = ((lo_y + hi_y) / 2 - 0.62 * span_y, (lo_y + hi_y) / 2 + 0.62 * span_y)
@@ -216,7 +256,7 @@ def fig_tradeoff(data: ResultsData, condition: str = "main") -> list[Figure]:
                "training seeds, large points the mean over seeds with 95\\% Student-$t$ intervals in both directions; "
                "open markers are the supplementary \\code{speed} preset. Grey markers are the scripted baselines. "
                "Shaded: regions of the pre-registered target levels (crash rate and mean speed bounds; the targets "
-               "themselves are evaluated on the validation seeds).")
+               "themselves are evaluated on the validation seeds). " + CLIP_NOTE)
     return [Figure("f1_tradeoff", fig, caption)]
 
 
@@ -224,16 +264,22 @@ def fig_tradeoff(data: ResultsData, condition: str = "main") -> list[Figure]:
 # F2: learning curves
 # ---------------------------------------------------------------------------------------------------------------------
 CURVE_PANELS = [
-    ("return_own", "return (training reward)"),
+    ("return_own", "return gain over\nslower baseline"),
     ("mean_speed", "mean speed [m/s]"),
     ("crash_rate", "crash rate"),
     ("lane_changes", "lane changes per episode"),
 ]
+GAIN_REFERENCE = "slower"  # F2(a): return minus this baseline's return under the same preset, on the same seeds
 
 
-def _baseline_lines(ax, data: ResultsData, metric: str, condition: str = "main") -> None:
+def _val_baseline_rows(data: ResultsData) -> list[tuple[str, pd.Series]]:
+    """Scripted baselines on VAL_SEEDS (the seeds of the validation curves), in ``BASELINE_ORDER``."""
+    return [(p, b) for p in BASELINE_ORDER if (b := data.val_baseline(p)) is not None]
+
+
+def _baseline_lines(ax, rows: list[tuple[str, pd.Series]], metric: str) -> None:
     """Scripted baselines as dashed horizontal lines, labelled at the right edge (labels spread apart)."""
-    rows = [(p, b[metric]) for p, b in _baseline_rows(data, condition) if finite(b.get(metric))]
+    rows = [(p, b[metric]) for p, b in rows if finite(b.get(metric))]
     if not rows:
         return
     for policy, value in rows:
@@ -253,6 +299,11 @@ def fig_learning_curves(data: ResultsData) -> list[Figure]:
         log.info("F2: no validation logs of the main grid, skipped")
         return []
     _note_algorithms("F2", algos)
+    baselines = _val_baseline_rows(data)
+    reference = dict(baselines).get(GAIN_REFERENCE)
+    if reference is None:
+        log.info("F2: no %s baseline on the validation seeds, skipped", GAIN_REFERENCE)
+        return []
     fig, axes = plt.subplots(2, 2, figsize=(FULL_WIDTH, 4.1), sharex=True, gridspec_kw={"hspace": 0.18, "wspace": 0.46})
     axes = axes.ravel()
     n_seeds, plateau_seen = set(), False
@@ -260,15 +311,18 @@ def fig_learning_curves(data: ResultsData) -> list[Figure]:
         color, ls = reward_color(reward), algo_linestyle(algo)
         for ax, (metric, _) in zip(axes, CURVE_PANELS):
             c = data.curve(algo, reward, metric)
+            # (a): gain over the reference baseline under the SAME preset and the same (validation) seeds
+            shift = float(reference[return_column(reward)]) if metric == "return_own" else 0.0
             x = c["env_step_mean"].to_numpy(float) / 1e3
-            ax.plot(x, c["mean"], color=color, ls=ls, lw=1.3, zorder=3)
-            ax.fill_between(x, c["ci_low"], c["ci_high"], color=color, alpha=BAND_ALPHA, lw=0, zorder=2)
+            y = c["mean"].to_numpy(float) - shift
+            ax.plot(x, y, color=color, ls=ls, lw=1.3, zorder=3)
+            _band(ax, x, c, metric, color, shift)
             n_seeds.add(int(c["n_seeds"].max()))
             if metric == "return_own":
                 plateau = data.plateaus(algo, reward)["env_step"]
                 if plateau.notna().any():
                     xp = plateau.mean() / 1e3
-                    ax.plot(xp, np.interp(xp, x, c["mean"]), marker="v", color=color, mec="white", mew=0.6, ms=6.5,
+                    ax.plot(xp, np.interp(xp, x, y), marker="v", color=color, mec="white", mew=0.6, ms=6.5,
                             ls="none", zorder=5)
                     plateau_seen = True
     for i, (ax, (metric, label)) in enumerate(zip(axes, CURVE_PANELS)):
@@ -277,7 +331,11 @@ def fig_learning_curves(data: ResultsData) -> list[Figure]:
         if metric == "crash_rate":
             ax.set_ylim(-0.03, 1.03)
         if metric in ("mean_speed", "crash_rate"):
-            _baseline_lines(ax, data, metric)
+            _baseline_lines(ax, baselines, metric)
+        if metric == "return_own":
+            ax.axhline(0.0, color=BASELINE_STYLE[GAIN_REFERENCE][0], lw=0.8, ls=(0, (3, 2)), zorder=1)
+            ax.text(1.01, 0.0, GAIN_REFERENCE, transform=ax.get_yaxis_transform(), fontsize=6.8, color=MUTED_TEXT,
+                    va="center", ha="left")
     for ax in axes[2:]:
         ax.set_xlabel(STEP_LABEL)
     axes[0].set_xlim(left=0)
@@ -287,14 +345,17 @@ def fig_learning_curves(data: ResultsData) -> list[Figure]:
         handles += [Line2D([], [], color="#333333", ls=algo_linestyle(a), lw=1.3, label=algo_label(a)) for a in algos]
     if plateau_seen:
         handles.append(Line2D([], [], marker="v", color="#333333", ls="none", ms=6, label="plateau (mean over seeds)"))
-    handles.append(Line2D([], [], color="#7f7f7f", lw=0.8, ls=(0, (3, 2)), label="baseline (test)"))
+    handles.append(Line2D([], [], color="#7f7f7f", lw=0.8, ls=(0, (3, 2)), label="baseline"))
     top_legend(fig, handles)
-    caption = ("Learning curves of the main grid on the validation seeds (20 episodes per point, every 12{,}000 env "
-               f"steps): mean over {', '.join(str(n) for n in sorted(n_seeds))} training seeds with 95\\% Student-$t$ "
-               "band. (a) return under the reward the model was trained with (scales differ between presets); "
-               "(b) mean speed; (c) crash rate; (d) lane changes per episode. Triangles: mean step of the "
-               "pre-registered plateau of the return (\\code{steps\\_to\\_plateau}). Dashed grey lines: scripted "
-               "baselines on the test condition \\code{main}.")
+    n_val = int(reference["n_episodes"])
+    caption = (f"Learning curves of the main grid; curves and baselines are on the validation seeds ({n_val} episodes "
+               "per point, every 12{,}000 env steps). Mean over "
+               f"{', '.join(str(n) for n in sorted(n_seeds))} training seeds with 95\\% Student-$t$ band. (a) return "
+               f"gain over the \\code{{{GAIN_REFERENCE}}} baseline: the return under the reward the model was trained "
+               f"with minus the return of \\code{{{GAIN_REFERENCE}}} under the same reward on the same seeds, so all "
+               "presets share one scale (0 = as good as always braking); (b) mean speed; (c) crash rate; (d) lane "
+               "changes per episode. Triangles: mean step of the pre-registered plateau of the return "
+               "(\\code{steps\\_to\\_plateau}). Dashed grey lines: scripted baselines. " + CLIP_NOTE)
     return [Figure("f2_learning_curves", fig, caption)]
 
 
@@ -393,18 +454,28 @@ def fig_density(data: ResultsData) -> list[Figure]:
             ax.plot(x, s[metric], color=color, lw=0.7, ls=algo_linestyle(algo), alpha=0.6, zorder=2)
             for xi, (_, row) in zip(x, s.iterrows()):
                 _dot_ci(ax, xi, row[metric], None, _ci_err(row, metric), color, algo_marker(algo), size=4.5, zorder=4)
+        zoom = metric == "crash_rate"
+        if zoom:  # (b): the range of the trained models (about [0, 0.2]); baselines above it become off-scale markers
+            _, his = clip_interval(metric, 0.0, stats[f"{metric}_hi"].to_numpy(float))
+            top = max(CRASH_ZOOM_TOP, 1.1 * float(np.nanmax(np.concatenate([his, stats[metric].to_numpy(float)]))))
+            ax.set_ylim(-0.02 * top, top)
         ends = []
         for policy, _ in _baseline_rows(data, "main"):
             vals = [data.baseline(policy, c) for c in DENSITY_CONDITIONS]
-            xs = [xpos[c] for c, v in zip(DENSITY_CONDITIONS, vals) if v is not None]
-            yv = [v[metric] for v in vals if v is not None]
+            dx = BASELINE_DODGE[policy] if zoom else 0.0
+            xs = [xpos[c] + dx for c, v in zip(DENSITY_CONDITIONS, vals) if v is not None]
+            yv = [float(v[metric]) for v in vals if v is not None]
             color, marker = BASELINE_STYLE[policy]
-            ax.plot(xs, yv, color=color, lw=0.7, ls=(0, (3, 2)), marker=marker, ms=4, zorder=1)
-            ends.append((policy, yv[-1]))
+            ax.plot(xs, yv, color=color, lw=0.7, ls=(0, (3, 2)), zorder=1)
+            for xi, yi in zip(xs, yv):
+                if zoom and yi > top:
+                    _off_scale(ax, xi, yi, top, color, marker)
+                else:
+                    ax.plot(xi, yi, marker=marker, color=color, ms=4, ls="none", zorder=1)
+            if not zoom or yv[-1] <= top:
+                ends.append((policy, yv[-1]))
         ax.set_xticks(range(len(DENSITY_CONDITIONS)), [CONDITION_LABELS[c] for c in DENSITY_CONDITIONS])
         ax.set_xlim(-0.5, len(DENSITY_CONDITIONS) - 0.5)
-        if metric == "crash_rate":
-            ax.set_ylim(-0.04, 1.04)
         ax.set_ylabel(label)
         ax.set_xlabel("traffic density (test)")
         ax.grid(axis="x", visible=False)
@@ -418,14 +489,31 @@ def fig_density(data: ResultsData) -> list[Figure]:
     if len(algos) > 1:
         handles += [Line2D([], [], color="#333333", ls=algo_linestyle(a), marker=algo_marker(a), ms=4, lw=0.8,
                            label=algo_label(a)) for a in algos]
-    handles.append(Line2D([], [], color="#7f7f7f", lw=0.7, ls=(0, (3, 2)), label="baselines"))
-    top_legend(fig, handles)
+    handles += [Line2D([], [], color=BASELINE_STYLE[p][0], marker=BASELINE_STYLE[p][1], lw=0.7, ls=(0, (3, 2)), ms=4,
+                       label=p) for p, _ in _baseline_rows(data, "main")]
+    top_legend(fig, handles, gap_in=0.36)
     n = int(stats["mean_speed_n"].max())
     caption = ("Generalisation to unseen traffic densities: (a) mean speed and (b) crash rate of the main-grid models "
                f"(trained on the medium density) on the low, medium and high density test conditions; mean over {n} "
                "training seeds with 95\\% Student-$t$ intervals. Grey dashed lines: scripted baselines (100 test "
-               "episodes each).")
+               "episodes each). In (b) the axis shows the range of the trained models; baselines above it are drawn "
+               "as arrows at the top edge with their crash rate printed. " + CLIP_NOTE)
     return [Figure("f4_density", fig, caption)]
+
+
+CRASH_ZOOM_TOP = 0.2  # F4(b): minimum upper limit of the crash-rate axis
+BASELINE_DODGE = {"random": -0.33, "idle": 0.0, "slower": 0.16, "faster": 0.33}  # F4(b): x offsets of the baselines
+
+
+def _off_scale(ax, x: float, value: float, top: float, color: str, marker: str) -> None:
+    """A value above the axis: its marker just below the top edge, an arrow to the edge, the value above it."""
+    span = top - ax.get_ylim()[0]
+    y = top - 0.13 * span
+    ax.plot(x, y, marker=marker, color=color, ms=3.6, ls="none", zorder=5, clip_on=False)
+    ax.annotate("", xy=(x, top), xytext=(x, y + 0.03 * span), arrowprops={"arrowstyle": "-|>", "color": color,
+                "lw": 0.8, "mutation_scale": 6}, annotation_clip=False, zorder=5)
+    ax.annotate(f"{value:.2f}", (x, top), xytext=(0, 1.5), textcoords="offset points", ha="center", va="bottom",
+                fontsize=5.8, color=MUTED_TEXT, annotation_clip=False)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -472,50 +560,58 @@ def sensitivity_points(data: ResultsData) -> list[dict[str, Any]]:
 
 
 def fig_sensitivity(data: ResultsData) -> list[Figure]:
+    """Two one-row figures: the return under ``SENSITIVITY_REWARD`` (results chapter, ``f5_sensitivity``) and the mean
+    speed (appendix, ``f5b_sensitivity_speed``); one panel per (algorithm, varied parameter), side by side."""
     points = sensitivity_points(data)
     if not points:
         log.info("F5: no sensitivity runs, skipped")
         return []
     columns = list(dict.fromkeys((p["algo"], p["param"]) for p in points))
     _note_algorithms("F5", list(dict.fromkeys(a for a, _ in columns)))
-    fig, axes = plt.subplots(len(SENS_METRICS), len(columns), figsize=(FULL_WIDTH, 3.7), sharey="row", squeeze=False,
-                             gridspec_kw={"hspace": 0.12, "wspace": 0.12})
+    out = []
+    for (metric, ylabel), name in zip(SENS_METRICS, ("f5_sensitivity", "f5b_sensitivity_speed")):
+        fig, n_seeds = _sensitivity_row(points, columns, metric, ylabel)
+        what = (f"return under the \code{{{SENSITIVITY_REWARD}}} preset" if metric.startswith("return_")
+                else "mean speed")
+        caption = (f"Hyper-parameter sensitivity, {what} (reward \code{{{SENSITIVITY_REWARD}}}, test condition "
+                   f"\code{{main}}, seeds {SENSITIVITY_SEEDS[0]}--{SENSITIVITY_SEEDS[-1]}), one parameter varied at a "
+                   f"time. Large points: mean over {', '.join(str(n) for n in sorted(n_seeds))} seeds with 95\% "
+                   "Student-$t$ interval; small points: single seeds. The shaded band and dashed line are the base value "
+                   "(the main-grid runs with the same seeds), which is not re-run.")
+        out.append(Figure(name, fig, caption))
+    return out
+
+
+def _sensitivity_row(points, columns, metric: str, ylabel: str):
+    fig, axes = plt.subplots(1, len(columns), figsize=(FULL_WIDTH, 1.95), sharey=True, squeeze=False,
+                             gridspec_kw={"wspace": 0.12})
     color = reward_color(SENSITIVITY_REWARD)
     n_seeds = set()
     for j, (algo, param) in enumerate(columns):
+        ax = axes[0, j]
         pts = sorted([p for p in points if (p["algo"], p["param"]) == (algo, param)], key=lambda p: p["grid_value"])
-        for i, (metric, ylabel) in enumerate(SENS_METRICS):
-            ax = axes[i, j]
-            for k, p in enumerate(pts):
-                rows = p["rows"]
-                if rows.empty:
-                    continue
-                s = seed_stats(rows).iloc[0]
-                n_seeds.add(int(s[f"{metric}_n"]))
-                if p["base"] and finite(s[f"{metric}_lo"]):
-                    ax.axhspan(s[f"{metric}_lo"], s[f"{metric}_hi"], color=color, alpha=0.14, lw=0, zorder=0)
-                    ax.axhline(s[metric], color=color, lw=0.8, ls=(0, (3, 2)), zorder=1)
-                jitter = np.linspace(-0.09, 0.09, len(rows)) if len(rows) > 1 else np.zeros(1)
-                ax.plot(k + 0.22 + jitter, rows[metric], algo_marker(algo), color=color, alpha=SEED_ALPHA, ms=3,
-                        ls="none", zorder=2)
-                _dot_ci(ax, k, s[metric], None, _ci_err(s, metric), color, algo_marker(algo), size=6, zorder=4)
-            ax.set_xticks(range(len(pts)), [_grid_tick(p["mode"], p["grid_value"], p["value"]) for p in pts])
-            ax.set_xlim(-0.5, len(pts) - 0.5)
-            ax.grid(axis="x", visible=False)
-            if i < len(SENS_METRICS) - 1:
-                ax.tick_params(labelbottom=False)
-            else:
-                ax.set_xlabel(f"{algo_label(algo)}: {PARAM_LABELS.get(param, param)}")
-            if j == 0:
-                ax.set_ylabel(ylabel)
-            panel_letter(ax, "abcdefghijklmnop"[i * len(columns) + j])
-    caption = (f"Hyper-parameter sensitivity (reward \\code{{{SENSITIVITY_REWARD}}}, test condition \\code{{main}}, "
-               f"seeds {SENSITIVITY_SEEDS[0]}--{SENSITIVITY_SEEDS[-1]}): return under the "
-               f"\\code{{{SENSITIVITY_REWARD}}} preset (top) and mean speed (bottom) for one parameter varied at a time. "
-               f"Large points: mean over {', '.join(str(n) for n in sorted(n_seeds))} seeds with 95\\% Student-$t$ "
-               "interval; small points: single seeds. The shaded band and dashed line are the base value (the "
-               "main-grid runs with the same seeds), which is not re-run.")
-    return [Figure("f5_sensitivity", fig, caption)]
+        for k, p in enumerate(pts):
+            rows = p["rows"]
+            if rows.empty:
+                continue
+            s = seed_stats(rows).iloc[0]
+            n_seeds.add(int(s[f"{metric}_n"]))
+            if p["base"] and finite(s[f"{metric}_lo"]):
+                lo, hi = clip_interval(metric, s[f"{metric}_lo"], s[f"{metric}_hi"])
+                ax.axhspan(lo, hi, color=color, alpha=0.14, lw=0, zorder=0)
+                ax.axhline(s[metric], color=color, lw=0.8, ls=(0, (3, 2)), zorder=1)
+            jitter = np.linspace(-0.09, 0.09, len(rows)) if len(rows) > 1 else np.zeros(1)
+            ax.plot(k + 0.22 + jitter, rows[metric], algo_marker(algo), color=color, alpha=SEED_ALPHA, ms=3,
+                    ls="none", zorder=2)
+            _dot_ci(ax, k, s[metric], None, _ci_err(s, metric), color, algo_marker(algo), size=6, zorder=4)
+        ax.set_xticks(range(len(pts)), [_grid_tick(p["mode"], p["grid_value"], p["value"]) for p in pts])
+        ax.set_xlim(-0.5, len(pts) - 0.5)
+        ax.grid(axis="x", visible=False)
+        ax.set_xlabel(f"{algo_label(algo)}: {PARAM_LABELS.get(param, param)}")
+        if j == 0:
+            ax.set_ylabel(ylabel)
+        panel_letter(ax, "abcdefgh"[j])
+    return fig, n_seeds
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -525,7 +621,7 @@ SUPP_LABELS = {
     "ppo-kl": "PPO-KL",
     "a2c-std": "A2C (standard)",
     "a2c": "A2C-like, 1 step / rollout",
-    "ent01": r"entropy coef. $c_{\mathrm{ent}}=0.1$",
+    "ent01": "entropy coef. 0.1",  # plain text: a mathtext label loses the font fallback (en dash)
     "speed": "speed reward",
 }
 UNDERTRAINED = {"a2c"}  # documented negative result (common.train_config.SUPPLEMENTARY_RUNS): 150 gradient steps per run
@@ -586,19 +682,33 @@ def fig_supplementary(data: ResultsData) -> list[Figure]:
     fig, axes = plt.subplots(1, 2, figsize=(FULL_WIDTH, 0.25 * len(rows) + 0.9), sharey=True,
                              gridspec_kw={"wspace": 0.08})
     for ax, (metric, xlabel) in zip(axes, metrics):
+        # x range from every row except the undertrained ones (their interval would compress the others)
+        shown = []
+        for r in rows:
+            if not r["undertrained"]:
+                s = seed_stats(r["rows"]).iloc[0]
+                shown += list(r["rows"][metric]) + [s[metric]]
+                if finite(s[f"{metric}_lo"]):
+                    shown += list(clip_interval(metric, s[f"{metric}_lo"], s[f"{metric}_hi"]))
+        lo_x, hi_x = float(np.nanmin(shown)), float(np.nanmax(shown))
+        pad = 0.08 * max(hi_x - lo_x, 1e-9)
+        ax.set_xlim(lo_x - pad, hi_x + pad)
         for r, yy in zip(rows, ys):
             s = seed_stats(r["rows"]).iloc[0]
             color = reward_color(r["reward"])
             jitter = np.linspace(-0.15, 0.15, len(r["rows"])) if len(r["rows"]) > 1 else np.zeros(1)
             ax.plot(r["rows"][metric], yy + 0.28 + jitter * 0.6, algo_marker(r["algo"]), color=color, ms=2.6,
                     alpha=SEED_ALPHA, ls="none", mfc="white" if r["supplementary"] else color, zorder=2)
-            _dot_ci(ax, s[metric], yy, _ci_err(s, metric), None, color, algo_marker(r["algo"]),
-                    supplementary=r["supplementary"], size=5.5, dashed=r["undertrained"])
+            if r["undertrained"]:
+                _clipped_interval_row(ax, s, metric, yy, color, algo_marker(r["algo"]))
+            else:
+                _dot_ci(ax, s[metric], yy, _ci_err(s, metric), None, color, algo_marker(r["algo"]),
+                        supplementary=r["supplementary"], size=5.5)
         ax.set_xlabel(xlabel)
         ax.grid(axis="y", visible=False)
     labels = []
     for r in rows:
-        tail = f" ($n$={len(r['rows'])}, seeds {_seed_span(r['seeds'])})"
+        tail = f" (n = {len(r['rows'])}, seeds {dash_span(r['seeds'])})"  # no mathtext: see SUPP_LABELS
         labels.append(r["label"] + (" [undertrained]" if r["undertrained"] else "") + tail)
     axes[0].set_yticks(ys, labels)
     axes[0].tick_params(axis="y", length=0)
@@ -618,8 +728,32 @@ def fig_supplementary(data: ResultsData) -> list[Figure]:
                "every model) and (b) mean speed; filled markers: main-grid runs with the same seeds (reference), open "
                "markers: supplementary variants; mean over seeds with 95\\% Student-$t$ interval, small points: single "
                "seeds. The A2C-like variant makes only one full-batch gradient step per 2{,}000-step rollout and is "
-               "undertrained (grey row, dashed interval).")
+               "undertrained (grey row): the axes show the range of the other rows, its interval runs past the edges "
+               "(arrows) and its mean and interval are printed. " + CLIP_NOTE)
     return [Figure("f6_supplementary", fig, caption)]
+
+
+def _fmt_signed(value: float, digits: int = 2) -> str:
+    return f"{value:.{digits}f}".replace("-", "−")  # real minus sign (font fallback, see style.apply_style)
+
+
+def _clipped_interval_row(ax, s: pd.Series, metric: str, y: float, color: str, marker: str) -> None:
+    """A row whose interval may leave the axis range: the visible part dashed, an arrow at every edge it crosses, the
+    mean (at the edge if outside) and ``mean [low, high]`` printed under it."""
+    a, b = ax.get_xlim()
+    m = float(s[metric])
+    lo, hi = (clip_interval(metric, float(s[f"{metric}_lo"]), float(s[f"{metric}_hi"]))
+              if finite(s[f"{metric}_lo"]) else (m, m))
+    ax.plot([max(lo, a), min(hi, b)], [y, y], color=color, lw=1.1, ls=(0, (2, 1.5)), zorder=3)
+    span = b - a
+    for edge, inside, crosses in ((a, a + 0.06 * span, lo < a), (b, b - 0.06 * span, hi > b)):
+        if crosses:
+            ax.annotate("", xy=(edge, y), xytext=(inside, y), annotation_clip=False, zorder=4,
+                        arrowprops={"arrowstyle": "-|>", "color": color, "lw": 1.1, "mutation_scale": 7})
+    ax.plot(min(max(m, a), b), y, marker=marker, color=color, mfc="white", mew=1.2, ms=5.5, ls="none", zorder=4,
+            clip_on=False)
+    ax.annotate(f"{_fmt_signed(m)} [{_fmt_signed(lo)}, {_fmt_signed(hi)}]", ((a + b) / 2, y), xytext=(0, 3.5),
+                textcoords="offset points", ha="center", va="bottom", fontsize=6.3, color=MUTED_TEXT, zorder=5)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -670,7 +804,7 @@ def fig_diagnostics(data: ResultsData) -> list[Figure]:
                 x = c["env_step_mean"].to_numpy(float) / 1e3
                 color = reward_color(reward)
                 ax.plot(x, c["mean"], color=color, ls=algo_linestyle(algo), lw=1.1, zorder=3)
-                ax.fill_between(x, c["ci_low"], c["ci_high"], color=color, alpha=BAND_ALPHA, lw=0, zorder=2)
+                _band(ax, x, c, metric, color)
                 n_seeds.add(int(c["n_seeds"].max()))
         for i, (ax, (metric, label)) in enumerate(zip(axes, panels)):
             ax.set_ylabel(label)
@@ -695,6 +829,7 @@ def fig_diagnostics(data: ResultsData) -> list[Figure]:
             caption += (" (a) policy entropy (dashed: uniform policy over the five actions); (b) exact mean KL "
                         "divergence between the policies before and after each update; (c) fraction of clipped "
                         "probability ratios; (d) explained variance of the critic.")
+        caption += " " + CLIP_NOTE
         out.append(Figure(f"f7_diagnostics_{algo}", fig, caption))
     if not out:
         log.info("F7: no update logs, skipped")
