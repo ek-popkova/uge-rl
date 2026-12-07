@@ -37,8 +37,9 @@ configuration; it matches \code{BASE\_CONFIG} and \code{DENSITIES} in \code{comm
 The densities were chosen on scripted policies before any agent was trained. At medium density the default cruising
 policy (idle) crashed in 54\% of the 50 pilot episodes while a policy that only slows down never crashed, so the
 trade-off between speed and safety is present; low density is easy and high density is hard but still feasible for the
-slow policy. On the 100 test episodes idle crashes in 71\% (\cref{tab:baselines}); the difference lies within
-the sampling noise of 50 pilot episodes, whose 95\% interval is about 40--67\%.
+slow policy. On the 100 test episodes idle crashes in 71\% (Wilson 95\% interval 61--79\%, \cref{tab:baselines}); the pilot
+estimate is lower, but its interval (about 40--67\%) overlaps with the test one, and the pilot and test episodes use
+different seeds.
 
 \subsubsection{Observation space}
 The observation is the \env{Kinematics} observation of \env{HighwayEnv} with default settings: a $5 \times 5$ array with
@@ -49,6 +50,11 @@ velocities of the other vehicles are relative to the ego vehicle, and all featur
 velocities by $\pm 80$\,m/s). Rows without a vehicle are zero. Both algorithms flatten the array into a 25-dimensional
 input without further normalization. With three lanes, the leader in the ego lane is hidden by the four-vehicle limit
 in 0\% of the steps at low and medium density and in 2\% at high density.
+
+Richer observation types (occupancy grids, bird's-eye-view or camera images) trade more information for lower
+sample efficiency, and continuous steering and acceleration are the alternative to discrete
+meta-actions~\cite{highway-env,kiran2022drl}; we keep the defaults, which make the task feasible for both a value-based
+and a policy-based method.
 
 \subsubsection{Action space}
 The action space is \code{DiscreteMetaAction} with five meta-actions, executed by low-level steering and speed
@@ -91,7 +97,7 @@ the rightmost lane) and an on-road indicator:
 \begin{equation}
   \tilde{r}_t = -c_t + 0.4\, r^{\mathrm{speed}}_t + 0.1\, r^{\mathrm{right}}_t,
   \qquad
-  r_t = \frac{\tilde{r}_t + 1}{1.5}\; \mathbb{1}[\text{on road}].
+  r_t = \frac{\tilde{r}_t + 1}{1.5}\; \mathbf{1}[\text{on road}].
   \label{eq:default-reward}
 \end{equation}
 The weighted sum is mapped linearly from $[-1, 0.5]$ to $[0, 1]$. The lane-change weight is 0 by default and is not
@@ -122,11 +128,3 @@ The agent maximizes the expected discounted return
   \label{eq:return}
 \end{equation}
 
-\subsection{State of the art}\label{sec:sota-mdp}
-\todo{Draft and extend.}
-\begin{itemize}
-  \item \textbf{Other observation types:} occupancy grids, bird's-eye-view or camera images
-        (\cite{highway-env,kiran2022drl}); trade-off between information content and sample efficiency.
-  \item \textbf{Action abstractions:} discrete meta-actions (delegating low-level control to controllers)
-        vs.\ continuous steering/acceleration control.
-\end{itemize}

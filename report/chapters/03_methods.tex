@@ -10,7 +10,7 @@ five actions, seeded per episode), \emph{idle} (always \code{IDLE}, i.e.\ the en
 \begin{table}[H]
   \centering
   \small
-  \caption{Scripted baselines on the \emph{main} condition (medium density, 100 test episodes; Wilson 95\% intervals
+  \caption{Scripted baselines on the \code{main} condition (medium density, 100 test episodes; Wilson 95\% intervals
   over episodes).}
   \label{tab:baselines}
   \begin{tabular}{@{}lcccc@{}}
@@ -26,9 +26,10 @@ five actions, seeded per episode), \emph{idle} (always \code{IDLE}, i.e.\ the en
 \end{table}
 
 The table shows the two trivial extremes the agents have to improve on: \emph{slower} is perfectly safe but slow,
-\emph{faster} is fast but almost always crashes, and the default cruising policy crashes in most episodes. A learned
-policy is useful only if it is faster than \emph{slower} and safer than \emph{idle} at the same time, which requires
-changing lanes to avoid slow traffic.
+\emph{faster} is fast but almost always crashes, and the default cruising policy crashes in most episodes. Being faster than
+\emph{slower} or safer than \emph{idle} is easy on its own; the target level \emph{beats\_idle} (\cref{sec:metrics})
+requires a learned policy to crash less often than \emph{idle} and to drive faster than it at the same time, which
+requires changing lanes to pass slow traffic.
 
 \subsection{Double DQN}\label{sec:ddqn}
 
@@ -121,60 +122,34 @@ $g_{\max}$ and the learning rate are selected by the tuning procedure of \cref{s
 
 \subparagraph{Policy-gradient foundations.}
 Policy-based methods parameterize a stochastic policy $\pi_\theta(a \mid s)$ directly and improve it by gradient
-ascent on the expected return. Sutton et al.~\cite{sutton2000pg} contrast this with value-based control, where a small
-change in an estimated action value can switch the greedy action discontinuously; with a parameterized policy, small
-changes in $\theta$ change the policy smoothly. Their policy gradient theorem gives, with $d^{\pi}$ the discounted state
-distribution (up to a constant factor when $d^{\pi}$ is normalized),
+ascent on the expected return. The policy gradient theorem of Sutton et al.~\cite{sutton2000pg} gives, with $d^{\pi}$
+the discounted state distribution (up to a constant factor when $d^{\pi}$ is normalized),
 \begin{equation}
   \nabla_\theta J(\theta) = \mathbb{E}_{s \sim d^{\pi},\, a \sim \pi_\theta}\bigl[\nabla_\theta \log \pi_\theta(a \mid s)\, Q^{\pi}(s,a)\bigr].
   \label{eq:pg-theorem}
 \end{equation}
-Replacing $Q^{\pi}$ with the sampled Monte Carlo return gives REINFORCE~\cite{williams1992reinforce}. Subtracting a
+Replacing $Q^{\pi}$ with the sampled Monte Carlo return gives REINFORCE~\cite{williams1992reinforce}
+\cite[Sec.~13.3]{sutton2018rl}. Subtracting a
 state-dependent baseline, commonly an estimate of $V^{\pi}(s)$, keeps the estimator unbiased and can substantially
 reduce its variance~\cite{williams1992reinforce,sutton2000pg}. Actor-critic methods also use the critic inside the
 learning target, by bootstrapping, for example through the TD error
 $\delta_t = r_t + \gamma V(s_{t+1}) - V(s_t)$; this lowers variance at the cost of introducing
-bias~\cite{konda2000actorcritic,schulman2016gae}. Sutton and Barto~\cite[Sec.~13.5]{sutton2018rl} use this
-bootstrapping, not the learned baseline alone, to separate REINFORCE with a baseline from actor-critic methods.
-A3C~\cite{mnih2016a3c} is an actor-critic with $n$-step advantages and an entropy bonus; A2C is its synchronous,
-batched variant~\cite{wu2017acktr}.
+bias~\cite{schulman2016gae}. A3C~\cite{mnih2016a3c} is an actor-critic with $n$-step advantages
+and an entropy bonus; A2C is its synchronous, batched variant~\cite{wu2017acktr}.
 
 Generalized Advantage Estimation (GAE)~\cite{schulman2016gae} interpolates between the Monte Carlo and the one-step TD
-advantage estimates with a parameter $\lambda$:
-\begin{equation}
-  \hat{A}_t = \delta_t + \gamma\lambda\,(1-m_{t+1})\,\hat{A}_{t+1},
-  \qquad
-  \delta_t = r_t + \gamma\,(1-m^{\mathrm{term}}_{t+1})\,V(s_{t+1}) - V(s_t).
-  \label{eq:gae}
-\end{equation}
-Here $m_{t+1}=1$ when the episode ends after step $t$, for any reason, so the recursion never accumulates terms from
-the next episode in the same rollout; $m^{\mathrm{term}}_{t+1}=1$ only for a true termination (a collision in
-HighwayEnv), where $V(s_{t+1})$ is set to zero, whereas after a time-limit truncation the value of the last state is
-still bootstrapped (Andrychowicz et al.~\cite{andrychowicz2021matters} study this choice). Within an episode the
-recursion unrolls to the truncated sum $\hat{A}_t = \sum_{l=0}^{T'-t-1} (\gamma\lambda)^l \delta_{t+l}$, where $T'$ is
-the end of the episode or of the rollout, as used by PPO~\cite{schulman2017ppo}. $\lambda = 0$ gives the one-step TD
-advantage and $\lambda = 1$ the Monte Carlo return minus the baseline, bootstrapped at the end of the rollout if the
-episode continues; intermediate values ($\lambda$ between 0.9 and 0.99) usually worked best in the original
-experiments~\cite{schulman2016gae}.
+advantage estimates with a parameter $\lambda$: the advantage is the exponentially weighted sum of TD errors
+$\hat{A}_t = \sum_{l \ge 0} (\gamma\lambda)^l \delta_{t+l}$, so that $\lambda = 0$ gives the one-step TD advantage and
+$\lambda = 1$ the Monte Carlo return minus the baseline. Intermediate values ($\lambda$ between 0.9 and 0.99) usually
+worked best in the original experiments~\cite{schulman2016gae}; PPO~\cite{schulman2017ppo} uses the sum truncated at
+the end of the rollout.
 
 \subparagraph{From trust regions to PPO.}
 The main practical difficulty of policy gradients is the step size: a single update that is too large can collapse
 the policy~\cite{schulman2015trpo,schulman2017ppo}, and the next batch is then collected with the degraded policy.
-Kakade~\cite{kakade2002npg} replaces the ordinary gradient, which depends on the parameterization, with the natural
-gradient $F(\theta)^{-1}\nabla_\theta J$, where $F$ is the Fisher information of the policy. Building on the
-performance-difference identity of Kakade and Langford~\cite{kakade2002approximately}, Schulman et
-al.~\cite{schulman2015trpo} prove that maximizing a surrogate objective minus a penalty proportional to the maximum KL
-divergence over states guarantees monotonic improvement. Because the theoretical penalty coefficient yields very
-small steps, TRPO replaces the penalty with a KL constraint, and because constraining the KL at every state is
-impractical, it constrains the average KL divergence instead:
-\begin{equation}
-  \max_\theta\; \hat{\mathbb{E}}_t\!\left[\frac{\pi_\theta(a_t \mid s_t)}{\pi_{\theta_{\mathrm{old}}}(a_t \mid s_t)}\hat{A}_t\right]
-  \quad \text{s.t.} \quad
-  \hat{\mathbb{E}}_t\!\left[\mathrm{KL}\bigl(\pi_{\theta_{\mathrm{old}}}(\cdot \mid s_t)\,\|\,\pi_\theta(\cdot \mid s_t)\bigr)\right] \le \delta_{\mathrm{KL}},
-  \label{eq:trpo}
-\end{equation}
-where $\hat{\mathbb{E}}_t$ denotes the empirical average over the collected batch, and solves it approximately with a
-natural-gradient step computed by conjugate gradient and a backtracking line search.
+TRPO~\cite{schulman2015trpo} limits each update by a constraint on the average KL divergence between the old and the
+new policy, motivated by a monotonic-improvement guarantee, and solves the constrained problem approximately with a
+natural-gradient step~\cite{kakade2002npg}, which needs second-order information about the policy.
 
 PPO~\cite{schulman2017ppo} keeps the trust-region idea with first-order optimization only, which permits parameter
 sharing between the policy and value networks; the clipped or penalized surrogate makes it practical to run several
@@ -183,86 +158,41 @@ epochs of minibatch updates on each batch. PPO-Clip maximizes a pessimistic clip
   \begin{aligned}
   L^{\mathrm{CLIP}}(\theta) &= \hat{\mathbb{E}}_t\Bigl[\min\bigl(\rho_t(\theta)\hat{A}_t,\;
   \mathrm{clip}(\rho_t(\theta), 1-\epsilon_{\mathrm{clip}}, 1+\epsilon_{\mathrm{clip}})\hat{A}_t\bigr)\Bigr],\\
-  \rho_t(\theta) &= \frac{\pi_\theta(a_t \mid s_t)}{\pi_{\theta_{\mathrm{old}}}(a_t \mid s_t)}.
+  \rho_t(\theta) &= \frac{\pi_\theta(a_t \mid s_t)}{\pi_{\theta_{\mathrm{old}}}(a_t \mid s_t)},
   \end{aligned}
   \label{eq:ppo-clip}
 \end{equation}
+where $\rho_t$ is the probability ratio between the new and the old policy and $\hat{\mathbb{E}}_t$ denotes the
+empirical average over the collected batch.
 PPO-KL instead adds a penalty $\beta\,\mathrm{KL}(\pi_{\theta_{\mathrm{old}}} \,\|\, \pi_\theta)$ and halves or doubles
 $\beta$ when the measured KL falls below $d_{\mathrm{targ}}/1.5$ or exceeds $1.5\,d_{\mathrm{targ}}$. A value-function
 loss term is required when the policy and value networks share parameters, and an entropy bonus can be added to
 sustain exploration; both variants estimate advantages with truncated GAE. In the original ablation on seven
-continuous-control tasks, run without parameter sharing or entropy bonus and scored so that a random policy gives 0
-and the best result per task 1, removing clipping and penalty altogether gave the worst score ($-0.39$); clipping
-scored 0.76, 0.82 and 0.70 for $\epsilon_{\mathrm{clip}} = 0.1$, 0.2 and 0.3, the adaptive KL penalty 0.68--0.74 and a
-fixed KL penalty 0.62--0.72. On Atari, with discrete actions, the same paper used $\epsilon_{\mathrm{clip}} = 0.1$
-annealed linearly to zero. These settings are the reference points for our sensitivity analysis of
-$\epsilon_{\mathrm{clip}}$, with the caveat that the ablation used Gaussian policies. The clipped objective was later
-reused by GRPO~\cite{shao2024deepseekmath} for language-model fine-tuning, where the critic is replaced by rewards
-normalized by the mean and standard deviation of a group of samples from the same prompt; this requires a group of
-rollouts from the same state for every update, and we do not use it.
-
-A separate family of off-policy actor-critics (DDPG~\cite{lillicrap2016ddpg}, TD3~\cite{fujimoto2018td3},
-SAC~\cite{haarnoja2018sac}) reuses a replay buffer but was originally formulated for continuous actions; a
-discrete-action variant of SAC exists~\cite{christodoulou2019sacdiscrete}. Given HighwayEnv's discrete meta-actions
-and the project scope, we restrict ourselves to the on-policy family.
+continuous-control tasks, clipping with $\epsilon_{\mathrm{clip}} = 0.2$ scored best (0.82 on a scale where a random
+policy gives 0 and the best result per task 1), ahead of $\epsilon_{\mathrm{clip}} = 0.1$ and 0.3 (0.76 and 0.70) and of
+the KL penalties (at most 0.74); on Atari the paper used $\epsilon_{\mathrm{clip}} = 0.1$ annealed to zero. These are
+the reference points for our sensitivity analysis of $\epsilon_{\mathrm{clip}}$, with the caveat that the ablation used
+Gaussian policies.
 
 \subparagraph{Implementation details and the role of PPO-KL.}
 PPO's performance depends strongly on implementation details. Engstrom et al.~\cite{engstrom2020implementation}
-ablate four code-level optimizations of the reference implementation (value-function clipping, reward scaling,
-orthogonal initialization and learning-rate annealing) and show that they matter more for the final reward than the
-choice between the PPO and TRPO update rules, so they may explain much of PPO's reported advantage over TRPO. They also
-show that clipping does not keep the probability ratio inside $[1-\epsilon_{\mathrm{clip}}, 1+\epsilon_{\mathrm{clip}}]$:
-it removes the incentive to move further but does not bound an individual step. In a large-scale study of on-policy
-design choices, Andrychowicz et al.~\cite{andrychowicz2021matters} found the PPO loss more robust than plain
-policy-gradient losses when data are reused for several epochs, recommended observation normalization and a small
-initialization of the final policy layer, found separate policy and value networks better in four of five
-environments, and found that PPO-style value-function clipping hurt performance. Both studies used continuous-control
-benchmarks, so their recommendations serve as defaults rather than guarantees for HighwayEnv.
+show that four code-level optimizations of the reference implementation (value-function clipping, reward scaling,
+orthogonal initialization and learning-rate annealing) matter more for the final reward than the choice between the
+PPO and TRPO update rules. Andrychowicz et al.~\cite{andrychowicz2021matters} compare many such design choices of
+on-policy methods in a large-scale study. Both studies used continuous-control benchmarks, so we take their
+recommendations as defaults rather than guarantees for HighwayEnv; the choices we follow are cited where they are made
+in our implementation below.
 
-Hsu et al.~\cite{hsu2020revisiting} show in a bandit test that clipping can fail with softmax policies when the action
-set is large: with 100 actions, clipped PPO converged to a suboptimal action in about half of the runs, whereas with a
-fixed reverse-KL penalty it always reached the optimum and with the forward-KL penalty of the original PPO paper it
-failed in about 20\% of runs (their Fig.~8). They note that Atari's 3--18 actions are too few to expose this failure,
-and in their test clipped PPO did not fail with 10 actions, so with HighwayEnv's five meta-actions we do not expect it.
-We include PPO-KL for a different reason: it is the alternative trust-region mechanism proposed in the original PPO
+Hsu et al.~\cite{hsu2020revisiting} show in a bandit test that clipping can fail with softmax policies over many
+actions (about half of the runs with 100 actions, none with 10; their Fig.~8), so with five meta-actions we do not
+expect this failure. We include PPO-KL for a different reason: it is the alternative trust-region mechanism proposed in the original PPO
 paper, where it performed somewhat worse than clipping~\cite{schulman2017ppo}, and comparing the two under the same
 budget complements the sensitivity analysis of $\epsilon_{\mathrm{clip}}$ by showing how much our results depend on
 clipping specifically.
 
-\subparagraph{Expected trade-offs against Double DQN.}
-The assignment recommends an actor-critic such as PPO because it contrasts with Double DQN in learning stability and
-sample efficiency. The literature suggests the following expectations, which our experiments test.
-\begin{itemize}
-  \item \textbf{Sample efficiency and compute.} PPO is on-policy: each batch is used for a few epochs and then
-  discarded, whereas Double DQN reuses transitions from a replay buffer many times (\cref{sec:ddqn}). On-policy methods
-  therefore need new samples for every update and are generally less sample-efficient~\cite{haarnoja2018sac}, which
-  matters under our fixed budget of 300k environment steps. The computational cost per environment step also differs
-  and depends on hyper-parameters. Counted as per-sample gradient evaluations per environment step, PPO performs about
-  $K$, the number of epochs (10 in the original MuJoCo setting, 3 on Atari), while Double DQN performs about the batch
-  size divided by the update interval (32 for a batch of 32 updated at every step), plus forward passes of the target
-  network. PPO's lower sample
-  efficiency therefore does not imply higher compute per environment step, and wall-clock training time is measured
-  separately.
-  \item \textbf{Stability.} PPO discourages large policy changes but does not strictly bound
-  them~\cite{engstrom2020implementation}. Its critic is regressed on $\lambda$-returns $\hat{A}_t + V(s_t)$ computed
-  from on-policy data, with no maximization over actions, so it does not have the overestimation bias that Double DQN
-  is designed to reduce~\cite{vanhasselt2016ddqn}. However, PPO can converge prematurely to a poor but stable policy:
-  in a lane-change study it converged to a trivial policy in two of six scenarios~\cite{sun2024lanechange}.
-  \item \textbf{Exploration.} PPO explores by sampling from its own stochastic policy, kept from collapsing by an
-  entropy bonus~\cite{mnih2016a3c,schulman2017ppo}, so exploration decreases as the policy becomes confident. Double
-  DQN acts $\varepsilon$-greedily with respect to its Q-values, with the rate $\varepsilon_{\mathrm{greedy}}$ annealed by
-  an external schedule. The two mechanisms are tuned through different hyper-parameters (entropy coefficient vs
-  $\varepsilon_{\mathrm{greedy}}$ schedule), which is relevant for the sensitivity analysis.
-\end{itemize}
-
 \subparagraph{Policy-based methods on highway and lane-change tasks.}
-Kiran et al.~\cite{kiran2022drl} review policy-gradient, actor-critic, TRPO and PPO methods as background for RL in
-autonomous driving and note that DQN-type algorithms work only with discrete action spaces, whereas continuous
-actuators can be handled by algorithms that learn a policy directly. In its default configuration
-(\texttt{DiscreteMetaAction}), HighwayEnv~\cite{highway-env} frames tactical highway driving with five discrete
-meta-actions executed by low-level controllers~\cite{leurent2020thesis}, so both value-based and policy-based methods
-apply without discretizing steering or throttle. The studies we identified that compare PPO or TRPO with other deep RL
-algorithms on lane-change and highway tasks are summarized in \cref{tab:ppo-sota-studies}.
+The studies we identified that compare PPO or TRPO with other deep RL algorithms on lane-change and highway tasks are
+summarized in \cref{tab:ppo-sota-studies}.
 
 \begin{table}[H]
   \centering
@@ -292,9 +222,7 @@ algorithms on lane-change and highway tasks are summarized in \cref{tab:ppo-sota
   \end{tabularx}
 \end{table}
 
-The results do not give a consistent ranking of value-based and policy-based methods. Wang et
-al.~\cite{wang2024autonomous} describe DQN and PPO set-ups in HighwayEnv but report results only for DQN, as a learning
-curve in the merge task. Among the studies reviewed, none compares PPO with Double DQN on the HighwayEnv highway scene
+The results do not give a consistent ranking of value-based and policy-based methods. Among the studies reviewed, none compares PPO with Double DQN on the HighwayEnv highway scene
 with discrete meta-actions, which is the setting of this work.
 
 \subparagraph{Summary of the on-policy methods.}
@@ -304,7 +232,8 @@ policy update (\cref{tab:ppo-sota-methods}).
 \begin{table}[H]
   \centering
   \small
-  \caption{On-policy policy-gradient methods considered in this work.}
+  \caption{The family of on-policy policy-gradient methods. This work implements PPO-Clip and PPO-KL, and A2C as a
+  supplementary baseline (\cref{sec:res-supplementary}).}
   \label{tab:ppo-sota-methods}
   \begin{tabularx}{\linewidth}{@{}*{5}{>{\raggedright\arraybackslash}X}@{}}
     \toprule
@@ -326,35 +255,101 @@ policy update (\cref{tab:ppo-sota-methods}).
 \end{table}
 
 \paragraph{Our implementation.}
-A policy network outputs a categorical policy $\pol_\theta(\action \mid \state)$ over the five meta-actions, and a
-separate value network of the same size outputs $V_\phi(\state)$ (\cref{sec:protocol}). The policy maximizes the
-clipped surrogate~\eqref{eq:ppo-clip}, with advantages from the masked GAE recursion~\eqref{eq:gae} computed with
-$V_\phi$; a collision ends the bootstrap and a time-limit truncation does not (\cref{sec:termination}). The loss adds a
-value-function term, fitting $V_\phi$ to the $\lambda$-returns $\hat{A}_t + V_\phi(\state_t)$, and an entropy bonus.
-The PPO-KL variant replaces the clipped surrogate with the adaptive KL penalty described above.
-\todo{Target-KL early stopping of the epochs (if used); rollout length, number of epochs and minibatches,
-$\epsilon_{\mathrm{clip}}$, $\lambda$, $d_{\mathrm{targ}}$, entropy and value coefficients, advantage normalization,
-optimizer.}
+The policy network outputs the logits of a categorical policy $\pol_\theta(\action \mid \state)$ over the five
+meta-actions and has the architecture of the \ddqn{} Q-network ($25 \to 256 \to 256 \to 5$, 73,733 parameters). A
+separate value network $V_\phi(\state)$ of the same size with a single output (72,705 parameters) is the critic, so the
+policy and the value function share no parameters. The weights are initialized orthogonally, one of the code-level
+choices of the reference implementation analyzed by Engstrom et al.~\cite{engstrom2020implementation}, with gain
+$\sqrt{2}$ for the hidden layers and 1 for the value output; the policy output uses gain 0.01, so that the initial policy is close to uniform, as
+recommended by Andrychowicz et al.~\cite{andrychowicz2021matters}. All biases start at zero. Each iteration has three
+phases:
+\begin{itemize}
+  \item \textbf{Rollout.} Four environments run in parallel for 500 steps each, so every iteration collects 2,000
+        transitions with the current policy, with actions sampled from $\pol_\theta$. Each transition stores the
+        observation, the action and its log-probability, the logits of all five actions (needed for the exact KL of
+        PPO-KL), $V_\phi(\state_t)$, the reward and the two end-of-episode flags. An environment whose episode ends is
+        reset in the same step; the value of the true last state, which is bootstrapped after a time-limit truncation,
+        is computed from the final observation that the environment returns separately.
+  \item \textbf{Advantages.} GAE with $\gam = 0.99$ and $\lambda = 0.95$, computed once per rollout by the backward
+        recursion
+        \begin{equation}
+          \hat{A}_t = \delta_t + \gamma\lambda\,(1-m_{t+1})\,\hat{A}_{t+1},
+          \qquad
+          \delta_t = r_t + \gamma\,(1-m^{\mathrm{term}}_{t+1})\,V_\phi(s_{t+1}) - V_\phi(s_t).
+          \label{eq:gae}
+        \end{equation}
+        Here $m_{t+1}=1$ when the episode ends after step $t$, for any reason, so the recursion never accumulates terms
+        from the next episode in the same rollout; $m^{\mathrm{term}}_{t+1}=1$ only for a true termination (a collision,
+        \cref{sec:termination}), where $V(s_{t+1})$ is set to zero, whereas after a time-limit truncation the value of
+        the last state is still bootstrapped (Andrychowicz et al.~\cite{andrychowicz2021matters} study this choice).
+        The value targets are the $\lambda$-returns $\hat{R}_t = \hat{A}_t + V_\phi(\state_t)$.
+  \item \textbf{Update.} Ten epochs over the rollout, each split into 20 shuffled minibatches of 100 transitions. In
+        every minibatch the advantages are normalized to zero mean and unit standard deviation, and one
+        Adam step~\cite{kingma2015adam} on both networks minimizes
+        \begin{equation}
+          \mathcal{L}(\theta, \phi) = -L^{\mathrm{CLIP}}(\theta)
+            + c_V\, \hat{\E}_t\bigl[\bigl(V_\phi(\state_t) - \hat{R}_t\bigr)^2\bigr]
+            - c_{\mathrm{ent}}\, \hat{\E}_t\bigl[\mathcal{H}\bigl(\pol_\theta(\cdot \mid \state_t)\bigr)\bigr],
+          \label{eq:ppo-loss}
+        \end{equation}
+        where $\mathcal{H}$ is the entropy, with $\epsilon_{\mathrm{clip}} = 0.2$ in $L^{\mathrm{CLIP}}$ (\cref{eq:ppo-clip}), $c_V = 0.5$,
+        $c_{\mathrm{ent}} = 0.01$, a constant learning rate of $3 \cdot 10^{-4}$, Adam's numerical-stability constant set
+        to $10^{-5}$, and the norm of the joint gradient clipped at 0.5.
+\end{itemize}
+The rollout length of 2,000 was selected by the tuning of \cref{sec:hp-selection}; the other values were kept at their
+common defaults, which match the continuous-control settings of the original paper (learning rate, ten epochs,
+$\gam$, $\lambda$, $\epsilon_{\mathrm{clip}} = 0.2$)~\cite{schulman2017ppo}. One iteration therefore takes 200 gradient
+steps: 0.1 optimizer steps and 10 per-sample gradient evaluations per environment step, or 30,000 optimizer steps per
+run. Several code-level options of the reference implementation~\cite{engstrom2020implementation} are not used: value
+clipping, which Andrychowicz et al.~\cite{andrychowicz2021matters} found to hurt; learning-rate annealing, which would
+make the learning-rate sensitivity harder to interpret; and reward scaling and observation normalization (the
+Kinematics features are already scaled to $[-1, 1]$). No target-KL early stop is used, so all ten epochs always run.
+
+The PPO-KL variant replaces $-L^{\mathrm{CLIP}}$ in \cref{eq:ppo-loss} by
+$-\hat{\E}_t[\rho_t(\theta)\hat{A}_t] + \beta\,\hat{\E}_t[\mathrm{KL}(\pol_{\theta_{\mathrm{old}}}(\cdot \mid \state_t)
+\,\|\, \pol_\theta(\cdot \mid \state_t))]$, with the KL computed exactly over the five actions. After the ten epochs the
+mean KL over the rollout is measured and $\beta$ is halved or doubled as described above, with $d_{\mathrm{targ}} = 0.01$
+and an initial $\beta = 1$; the original paper reports that the initial value matters little because $\beta$ adapts
+quickly~\cite{schulman2017ppo}.
+
+For evaluation the policy acts greedily, $\argmax_\action \pol_\theta(\action \mid \state)$, like \ddqn{}
+(\cref{sec:eval-protocol}); on the validation episodes of the tuning models, sampling the actions instead raised the
+mean speed by at most 0.9\,m/s. Besides the losses and the entropy, every update logs the approximate KL (the
+estimator $\hat{\E}_t[(\rho_t - 1) - \log \rho_t]$), the exact KL between the policies before and after the update, the
+fraction of clipped ratios, the largest ratio (clipping bounds the objective, not the ratio
+itself~\cite{engstrom2020implementation}) and the explained variance of the critic. Action sampling, minibatch
+shuffling and initialization use generators derived from the run seed, so a run is reproducible and a resumed run
+continues exactly. All values are listed in \cref{tab:hyperparameters}.
 
 \subsection{Value-based vs.\ policy-based learning}\label{sec:vb-vs-pb}
-The two algorithms differ along four axes, which frame the comparison in \cref{sec:res-ddqn-ppo}; the expected
-trade-offs from the literature are listed at the end of \cref{sec:ppo}. \Cref{tab:vb-vs-pb} summarizes them.
+The assignment recommends an actor-critic such as \ppo{} because it contrasts with \ddqn{} in learning stability and
+sample efficiency. The two algorithms differ along four axes, which frame the comparison in \cref{sec:res-ddqn-ppo};
+for each, the literature suggests an expectation that our experiments test. \Cref{tab:vb-vs-pb} summarizes them.
 \begin{itemize}
   \item \textbf{Off-policy vs.\ on-policy.} \ddqn{} learns $\Q^{*}$ from transitions generated by any earlier
-        behaviour policy and keeps them in a replay buffer, where each one is sampled many times. \ppo{} improves the
+        behavior policy and keeps them in a replay buffer, where each one is sampled many times. \ppo{} improves the
         policy that collected the current rollout, reuses it for a few epochs and then discards it, because the
         surrogate objective is only valid close to $\pol_{\theta_{\mathrm{old}}}$.
-  \item \textbf{Sample efficiency.} Replay is expected to make \ddqn{} more sample-efficient, i.e.\ to reach a given
-        performance in fewer environment steps. We measure this directly as environment steps to the two target levels
-        and to the plateau (\cref{sec:metrics}), under the same budget and network for both algorithms.
+  \item \textbf{Sample efficiency and compute.} On-policy methods need new samples for every update and are generally
+        less sample-efficient~\cite{haarnoja2018sac}, so replay is expected to make \ddqn{} reach a given performance in
+        fewer environment steps. We measure this directly as environment steps to the two target levels and to the
+        plateau (\cref{sec:metrics}), under the same budget and network for both algorithms. Lower sample efficiency
+        does not imply more computation per environment step: counted as per-sample gradient evaluations, our \ppo{}
+        performs 10 per environment step (ten epochs over every sample), our \ddqn{} 64 (a batch of 64 at every step),
+        plus forward passes of the target network.
   \item \textbf{Stability.} \ddqn{} combines function approximation, bootstrapping and off-policy data, the
         ``deadly triad''~\cite[Sec.~11.3]{sutton2018rl}, and relies on the target network and the Double target to keep
         the value estimates stable; we track $\max \Q$ during training to detect overestimation. \ppo{} limits the size
-        of each policy update instead, and its critic is fitted to on-policy returns without a maximization over actions.
-        Stability is compared through the spread over seeds and the sensitivity runs.
+        of each policy update instead, although clipping does not strictly bound it~\cite{engstrom2020implementation},
+        and its critic is fitted to on-policy returns without a maximization over actions, so it does not have the
+        overestimation bias that \ddqn{} is designed to reduce~\cite{vanhasselt2016ddqn}. \ppo{} can, however, converge
+        prematurely to a poor but stable policy: in a lane-change study it converged to a trivial policy in two of six
+        scenarios~\cite{sun2024lanechange}. Stability is compared through the spread over seeds and the sensitivity runs.
   \item \textbf{Policy class and exploration.} \ddqn{} acts greedily with respect to $\Q$ (deterministic, with
-        $\varepsilon$-greedy exploration on an external schedule); \ppo{} learns an explicit stochastic policy whose
-        exploration shrinks as its entropy falls. Both are evaluated deterministically (\cref{sec:eval-protocol}).
+        $\varepsilon$-greedy exploration on an external schedule); \ppo{} learns an explicit stochastic policy, kept
+        from collapsing by an entropy bonus~\cite{mnih2016a3c,schulman2017ppo}, so its exploration shrinks as the policy
+        becomes confident. The two mechanisms are tuned through different hyper-parameters (the $\varepsilon$ schedule
+        vs.\ the entropy coefficient). Both algorithms are evaluated deterministically (\cref{sec:eval-protocol}).
 \end{itemize}
 
 \begin{table}[H]

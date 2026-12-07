@@ -1,64 +1,291 @@
 \section{Results}\label{sec:results}
 
-% Figures are produced by the notebooks and saved to report/figures/ (PDF preferred), e.g.:
-%
-% \begin{figure}[H]
-%   \centering
-%   \includegraphics[width=\textwidth]{learning_curves}
-%   \caption{Learning curves (mean $\pm$ std over seeds); the dashed line is the random baseline.}
-%   \label{fig:learning-curves}
-% \end{figure}
+All results below are on the test episodes of \cref{sec:eval-protocol} unless stated otherwise, as the mean over
+training seeds with the 95\% Student-$t$ interval of \cref{sec:stats}. Only the \ppo{} results are available so far; the
+\ddqn{} rows and curves are added to the same tables and figures by the same script.
 
 \subsection{\ddqn{} vs.\ \ppo{}}\label{sec:res-ddqn-ppo}
 \todo{Convergence speed, stability, final performance (frame from \cref{sec:vb-vs-pb}).}
 
 \subsection{Learning curves}\label{sec:res-curves}
-\todo{Return vs.\ environment steps, mean $\pm$ spread over seeds, baseline as a horizontal line.}
+\Cref{fig:learning-curves} shows the validation curves of the main grid. Every \ppo{} run starts by braking: at the
+first validation point (12,000 steps) all models drive at 20.0\,m/s, like the \emph{slower} baseline, and no run ever
+leaves the band of 20--23\,m/s (panel b). The return gain over \emph{slower} grows during the first 50,000--100,000
+steps, mostly from lane discipline and small speed gains, and the return reaches its plateau after 108,000 (safety)
+to 230,000 (default) steps (\cref{tab:cost}). The crash rate stays close to zero throughout (panel c). The only
+qualitative change late in training is the lane weaving of the efficiency models, which starts after about 75,000 steps
+and keeps growing until the end, with a large spread between seeds (panel d).
+\todo{\ddqn{}: curves added automatically; compare speed of convergence and stability.}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{f2_learning_curves}
+  \caption{Learning curves of the main grid; curves and baselines are on the validation seeds (20 episodes per point,
+  every 12{,}000 environment steps). Mean over 5 training seeds with 95\% Student-$t$ band. (a) Return gain over the
+  \emph{slower} baseline: the return under the reward the model was trained with minus the return of \emph{slower}
+  under the same reward on the same seeds, so all presets share one scale (0 = as good as always braking); (b) mean
+  speed; (c) crash rate; (d) lane changes per episode. Triangles: mean step of the plateau of the return
+  (\cref{sec:metrics}). Dashed grey lines: scripted baselines. Displayed intervals are clipped to the valid range of
+  the metric.}
+  \label{fig:learning-curves}
+\end{figure}
 
 \subsection{Driving efficiency}\label{sec:res-efficiency}
-\Cref{tab:main-results} is the template of the main comparison (metrics from \cref{sec:metrics}).
+\Cref{tab:main-results} gives the test results of the main grid, and \cref{fig:tradeoff} places every model on the
+speed--safety plane together with the scripted baselines. All four \ppo{} reward presets lead to safe but slow driving:
+21.1--22.3\,m/s, faster than \emph{slower} (20.0\,m/s) but well below \emph{idle} (24.7\,m/s), with 99--100\% of the
+episodes completed and 633--668\,m driven per episode. The individual seeds (small points in \cref{fig:tradeoff}b) stay
+within 2\,m/s of each other for every preset except efficiency. No main-grid \ppo{} model reaches the speed range of
+either target level (shaded in \cref{fig:tradeoff}a): the \ppo{} policies are faster than \emph{slower} and safer than
+\emph{idle}, but not faster than \emph{idle}, which the level \emph{beats\_idle} requires.
+\todo{\ddqn{}: rows added automatically; compare.}
+
 \begin{table}[H]
   \centering
-  \caption{Evaluation results (aggregation as in \cref{sec:stats}).}
+  \caption{Test results on the condition \code{main} (100 test episodes per model): mean over 5 training seeds with the
+  95\% Student-$t$ interval below it; scripted baselines: mean over the episodes with the Wilson 95\% interval for
+  rates. \textsuperscript{a}Return under the reward the model was trained with; comparable only within one reward
+  preset (\cref{tab:reward-design}). The $t$-interval of a rate can extend below 0 when almost no seed crashes; such
+  bounds should be read as 0.}
   \label{tab:main-results}
-  \begin{tabular}{@{}llcccc@{}}
-    \toprule
-    Algorithm & Reward & Return & Mean speed & Distance & Completion \\
-    \midrule
-    Random  & default & -- & -- & -- & -- \\
-    \ddqn{} & default & -- & -- & -- & -- \\
-    \ppo{}  & default & -- & -- & -- & -- \\
-    \bottomrule
-  \end{tabular}
+  \input{generated/tab_main_results}
 \end{table}
-\todo{Fill in the table; add safety columns in \cref{sec:res-safety}.}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{f1_tradeoff}
+  \caption{Speed--safety trade-off on the test condition \code{main} (100 test episodes per model). (a) All policies;
+  (b) zoom on the trained models. Color: training reward; small points: single training seeds; large points: mean over
+  seeds with 95\% Student-$t$ intervals in both directions; open markers: the supplementary \code{speed} preset
+  (\cref{sec:res-reward}). Grey markers: scripted baselines. Shaded: regions of the target levels (crash rate and mean
+  speed bounds; the levels themselves are evaluated on the validation seeds). Displayed intervals are clipped to the
+  valid range of the metric.}
+  \label{fig:tradeoff}
+\end{figure}
 
 \subsection{Safety}\label{sec:res-safety}
-\todo{Collision rate, collision-free rate, near-collision frequency.}
+\ppo{} crashes in at most 1\% of the test episodes on average for every preset (\cref{tab:main-results}); the worst
+single seed crashes in 6\% (safety, seed~0, \cref{fig:tradeoff}b). For comparison, \emph{idle} crashes in 71\% and
+\emph{random} in 80\%. This safety is bought with speed: the \ppo{} models brake or idle in 60--66\% of the steps
+(\cref{fig:actions}) and overtake 0.4--1.4 vehicles per kilometre. \Cref{sec:res-reward} discusses why the collision
+weight hardly matters for this outcome.
+\todo{\ddqn{}: collision rate, collision-free rate, near-collision frequency.}
 
 \subsection{Reward design}\label{sec:res-reward}
-\todo{Table ``reward $\times$ behavioural metrics'' for default, A, B, C.
-Key question: does a higher return correspond to better driving? Discuss the limits of reward-based safety.}
+\Cref{tab:reward-design} scores every model under all four reward presets, next to its behavior on the test condition
+\code{main}, and \cref{fig:actions} shows how often each model chooses each meta-action. The table also contains a fifth,
+supplementary preset, \code{speed} ($w_{\mathrm{speed}} = 1$, $w_{\mathrm{right}} = 0$, $w_{\mathrm{col}} = 10$,
+$w_{\mathrm{lane}} = 0.05$ in \cref{eq:reward}). It was added after the main grid, with weights fixed analytically
+before its runs: by \cref{eq:indifference}, driving fast is worth more than driving slowly as soon as at least 8\% of
+the episodes end without a collision, a much more risk-tolerant indifference point than those of
+\cref{tab:reward-analytic}, and the small lane-change penalty discourages the weaving described below. It is trained
+with \ppo{} only and is not part of the \ddqn{} vs.\ \ppo{} comparison.
 
-\subsection{Traffic density}\label{sec:res-density}
-\paragraph{State of the art.}
-\todo{Draft with verified references: generalisation of RL agents to unseen conditions.}
+\begin{table}[H]
+  \centering
+  \caption{Reward design on the test condition \code{main}: every model scored under all four reward presets (returns
+  recomputed from the episode components) next to its behavior; bold: the preset the model was trained with. Mean
+  over training seeds with the 95\% Student-$t$ interval below it; a negative bound of a rate should be read as 0. The
+  supplementary \code{speed} preset is outside the \ddqn{} vs.\ \ppo{} comparison.}
+  \label{tab:reward-design}
+  \input{generated/tab_reward_design}
+\end{table}
 
-\paragraph{Results.}
-\todo{Matrix ``training density $\times$ test density'' (low/medium/high) for each algorithm; generalisation to unseen densities.}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{f3_actions}
+  \caption{Share of the five meta-actions on the test condition \code{main}: mean over training seeds of each model's
+  action shares (numbers in \%, shown for shares of at least 6\%), the supplementary \code{speed} preset and the
+  scripted baselines.}
+  \label{fig:actions}
+\end{figure}
+
+\paragraph{\ppo{}: three presets, one behavior.}
+The default, balanced and safety rewards lead to practically the same driving. Their models drive at
+21.1--22.3\,m/s, stay in the rightmost lane 97--98\% of the time, change lanes about once per episode and crash in at
+most 1\% of the episodes; 60--66\% of their actions are \textsc{slower} or \textsc{idle} (\cref{fig:actions}). The
+efficiency reward is the only one that changes the behavior, and not in the intended direction: its models are barely
+faster (21.9\,m/s), but they change lanes 13.8 times per episode, spend only 44\% of the time in the rightmost lane
+and choose \textsc{lane left} more often than any other action (33\%). Under this preset a lane change costs nothing
+($w_{\mathrm{lane}} = w_{\mathrm{right}} = 0$, \cref{tab:reward-weights}), and the policy oscillates between lanes
+instead of overtaking: a learnable loophole in the sense of \cref{sec:sota-reward}, which the reward does not encourage
+but does nothing to prevent. The weaving is also the least reproducible behavior of the grid: from about 7 to 23 lane
+changes per episode depending on the seed (\cref{fig:tradeoff}b shows the seeds). The efficiency and safety presets, the
+two ends of the intended risk trade-off, therefore do not separate for \ppo{}: on the test condition their mean speeds
+differ by 0.4\,m/s, in favor of safety, and their crash rates are both about 1\%.
+
+\paragraph{\ppo{}: better policies exist for two presets.}
+Under two presets, a model trained with a different reward scores clearly higher than the model trained with that
+preset. Under the default reward the balanced and safety models score 23.7 against 22.8 for the default model, with
+non-overlapping intervals. Under the efficiency reward the supplementary \code{speed} model, which drives at 24.9\,m/s
+with a crash rate of 6\%, scores 10.6 [8.7, 12.5] against 4.3 [1.2, 7.5] for the efficiency model. In the balanced and
+safety columns the differences (5.9 against 5.5 for \code{speed}, 3.6 against 3.3 for balanced) lie within the
+intervals and are not interpreted (\cref{sec:stats}). For the default and efficiency presets, \ppo{} therefore did not
+find the best policy available from that preset's own reward.
+
+\paragraph{Why the presets converge to slow driving.}
+The empirical indifference points of the reward check (\cref{sec:reward-check}, \cref{tab:reward-empirical}) explain
+most of this. At medium density a policy that drives fast must end at least 36\% (efficiency), 73\% (balanced) or 90\%
+(safety) of its episodes without a collision to be worth more than slow driving under that preset. Cruising at
+25\,m/s, as \emph{idle} does, survives only 29\% of the test episodes, so under every custom preset slow driving beats
+naive fast driving, as the baseline rows of \cref{tab:reward-design} confirm (efficiency: 0.1 for \emph{slower}, $-1.9$
+for \emph{idle}, $-6.0$ for \emph{faster}). Speed pays off only for a policy that has already learned to overtake much
+more safely than \emph{idle}; until then braking is the better choice, and every \ppo{} run indeed brakes from the
+first validation point on (\cref{fig:learning-curves}). The \code{speed} preset lowers the analytic threshold to 8\%,
+far below the survival of \emph{idle}, so speed pays off before safe overtaking is learned, and \ppo{} then drives
+fast. Two other factors may contribute and are not separated by our experiments: the \ppo{} hyper-parameters were tuned
+on a single seed and only the rollout length was changed (\cref{sec:hp-selection}), and the policy keeps a moderate
+entropy (about 1.0, against $\ln 5 \approx 1.61$ for a uniform policy) without its greedy action becoming faster
+(\cref{fig:diagnostics-ppo}); a five-times stronger entropy bonus did not change this (\cref{sec:res-supplementary}).
+
+\paragraph{Does a higher return mean better driving?}
+Within one preset it largely does: the efficiency seeds with the highest returns (5.8--6.6) are also the fastest
+(22.5--22.9\,m/s), whereas the two seeds that weave most score 0.7 and 2.6 at 20.3--21.1\,m/s. Across presets returns
+are not comparable, and the presets differ in how well they separate driving styles. The default reward compresses
+them: \emph{slower}, which always brakes, scores 20.9 and is ranked above \emph{idle} (18.0), which crashes in 71\% of
+the episodes, and the best main-grid model is only 2.8 above always braking. Under the custom presets the same policies
+are much further apart (balanced: 1.3 for \emph{slower}, $-8.9$ for \emph{idle}, 5.5 for the balanced model). The
+results also show the limits of reward-based safety. All four main presets give crash rates of at most 1\%, although
+their collision weights range from 15 to 30 and the normalized default reward penalizes a collision only through the
+reward forgone after it (\cref{sec:reward-configs}): the safety comes from slow driving, not from the size of the
+penalty. The reward cannot distinguish a policy that drives safely from one that is safe because it never attempts to
+overtake. Only when the policy drives fast, under \code{speed} with $w_{\mathrm{col}} = 10$, does the crash rate become
+visible (6\%).
+
+\todo{\ddqn{}: its rows are added to \cref{tab:reward-design} and \cref{fig:actions} automatically. Compare: does
+\ddqn{} separate the presets where \ppo{} does not, and is its trained preset the best one in each column?}
+
+\subsection{Traffic density and other test conditions}\label{sec:res-density}
+All models were trained at medium density only and tested at low, medium and high density (\cref{fig:density}) and on
+the \code{long} and \code{precise} conditions (\cref{tab:conditions}). The \ppo{} policies adapt their speed to the
+traffic. At low density the balanced and safety models drive at 26.1--26.3\,m/s, faster than \emph{idle}, and still
+crash in at most 5\% of the episodes, against 11\% for \emph{idle}; the efficiency and default models drive at 25.1 and
+23.4\,m/s. At high density all models slow down to 20.4--20.9\,m/s and crash in 5--9\% of the episodes, against 96\% for
+\emph{idle} and 2\% for \emph{slower}. The slow driving at medium density is therefore a response to the traffic rather
+than an inability to drive faster. Twice as long episodes (\code{long}) change the crash rate per kilometre by at most
+one crash per 100\,km, and the finer physics of \code{precise} changes the crash rate by at most 0.01 and the speed by at most
+0.05\,m/s, so the models do not exploit the coarse 5\,Hz simulation.
+\todo{\ddqn{}: added automatically; compare the robustness of the two algorithms.}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{f4_density}
+  \caption{Generalization to unseen traffic densities: (a) mean speed and (b) crash rate of the main-grid models
+  (trained on the medium density) on the low, medium and high density test conditions; mean over 5 training seeds with
+  95\% Student-$t$ intervals. Grey dashed lines: scripted baselines (100 test episodes each). In (b) the axis shows the
+  range of the trained models; baselines above it are drawn as arrows at the top edge with their crash rate printed.
+  Displayed intervals are clipped to the valid range of the metric.}
+  \label{fig:density}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Robustness to the episode length and the simulation frequency: main-grid models on \code{main} (30\,s,
+  5\,Hz), \code{long} (60\,s episodes) and \code{precise} (15\,Hz physics, collisions between other vehicles enabled).
+  Crashes per 100\,km (ratio of sums) compare the two episode lengths fairly. Mean over training seeds with 95\%
+  Student-$t$ interval (a negative bound of a rate should be read as 0); baselines with the Wilson interval for the
+  crash rate.}
+  \label{tab:conditions}
+  \input{generated/tab_conditions}
+\end{table}
 
 \subsection{Hyper-parameter sensitivity}\label{sec:res-hp}
-\paragraph{State of the art.}
-Implementation and hyper-parameter choices strongly affect on-policy actor-critic
-methods~\cite{andrychowicz2021matters}.
+Implementation and hyper-parameter choices are known to strongly affect on-policy actor-critic
+methods~\cite{andrychowicz2021matters}. For \ppo{}, none of the four sensitivity settings moves the result outside the
+interval of the base setting (\cref{fig:sensitivity}): the balanced return is 5.38 and 4.63 for a learning rate of
+$10^{-4}$ and $9 \cdot 10^{-4}$, and 5.28 and 5.34 for $\epsilon_{\mathrm{clip}} = 0.1$ and 0.3, against 5.39 [4.65,
+6.13] for the base. The mean speed stays within 21.7--22.3\,m/s (\cref{fig:sensitivity-speed}). The largest learning
+rate gives the largest spread between seeds. Within this range \ppo{} on this task is insensitive to both parameters, with a smaller effect of the clip range
+than in the continuous-control ablation of the original paper (\cref{sec:ppo}), and no setting escapes slow driving.
+\todo{\ddqn{}: learning rate and $\varepsilon$-schedule; compare.}
 
-\paragraph{Results.}
-\todo{Effect of learning rate, $\gam$, $\varepsilon$-schedule (\ddqn{}) and clipping $\epsilon$ (\ppo{}).}
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.8\textwidth]{f5_sensitivity}
+  \caption{Hyper-parameter sensitivity of \ppo{}, return under the balanced preset (test condition \code{main}, seeds
+  0--2), one parameter varied at a time. Large points: mean over 3 seeds with 95\% Student-$t$ interval; small points:
+  single seeds. The shaded band and dashed line are the base value (the main-grid runs with the same seeds).}
+  \label{fig:sensitivity}
+\end{figure}
 
-\subsection{Qualitative behaviour}\label{sec:res-qualitative}
-\todo{Frames from selected episodes: lane changes, overtaking, speed adaptation; analysis of failure cases.
-Link to the video (see the appendix).}
+\subsection{Qualitative behavior}\label{sec:res-qualitative}
+\Cref{fig:frames} shows the same test episodes driven by a balanced \ppo{} model and by a \code{speed} model. In the
+first two episodes the balanced model keeps the rightmost lane and follows the traffic, while the \code{speed} model
+moves to the left lane, accelerates to 30\,m/s and passes the slower vehicles. The third episode is a failure case of
+the \code{speed} model: it stays in the right lane behind a slower vehicle, brakes later and harder (to 12.8\,m/s) and collides after
+18\,s,
+whereas the balanced model slows down to 20\,m/s in the same situation and completes the episode. The full videos are
+listed in \cref{app:reproduction}.
+\todo{\ddqn{}: frames of the same episodes.}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{f8_frames}
+  \caption{Frames of the same test episodes (condition \code{main}) driven by \ppo{} balanced and \ppo{} \code{speed}
+  (training seed 0 each, final checkpoints, deterministic actions; frame border color = reward). Each frame is cropped
+  around the green ego vehicle (traffic drives to the right) and labelled with the time, the ego speed and lane. Seeds
+  10000 and 10001: the steps around the first overtake of the \code{speed} model, the same steps for both models. Seed
+  10012: the last steps up to the crash of the \code{speed} model.}
+  \label{fig:frames}
+\end{figure}
 
 \subsection{Computational efficiency}\label{sec:res-compute}
-\todo{Env-steps to target return, gradient updates, parameter counts (hardware-independent);
-wall-clock times only with the caveat about different machines.}
+\Cref{tab:cost} lists the hardware-independent cost. \ppo{} reaches the plateau of its return after 108,000 to
+230,000 environment steps depending on the preset and reaches neither target level within the budget. With the
+selected settings it takes 0.1 optimizer steps and 10 per-sample gradient evaluations per environment step (200 Adam
+steps on minibatches of 100 per rollout of 2,000 steps), with 146,438 trainable parameters in two networks.
+\todo{\ddqn{}: added automatically; compare. Wall-clock times only with the caveat about different machines.}
+
+\begin{table}[H]
+  \centering
+  \caption{Hardware-independent training cost of the main grid. Plateau and target levels: environment steps [$10^3$]
+  to the plateau of the return and to the first of three consecutive validation points meeting each target level;
+  mean over the seeds that reached it with 95\% Student-$t$ interval, $k/n$: seeds that reached it, cens.: plateau
+  inside the last 20\% of training. Updates per step: optimizer steps per environment step; samples per step:
+  per-sample gradient evaluations per environment step. Parameters: total (per network). Wall-clock times are not
+  compared between the algorithms (different machines).}
+  \label{tab:cost}
+  \input{generated/tab_cost}
+\end{table}
+
+\subsection{Supplementary experiments with \ppo{}}\label{sec:res-supplementary}
+Four further \ppo{} experiments, declared before they were run and kept outside the \ddqn{} vs.\ \ppo{} comparison,
+test the alternatives discussed in \cref{sec:ppo} (\cref{fig:supplementary}, \cref{tab:supplementary}).
+\begin{itemize}
+  \item \textbf{PPO-KL vs.\ PPO-Clip.} With the adaptive KL penalty instead of clipping, the balanced return is 5.48
+        [5.06, 5.90] against 5.39 [4.65, 6.13], at the same speed (22.2 against 22.3\,m/s) and without crashes: on this
+        task the two trust-region mechanisms are interchangeable, consistent with the small differences in the original
+        ablation~\cite{schulman2017ppo}.
+  \item \textbf{A2C.} A standard A2C configuration~\cite{mnih2016a3c,wu2017acktr} (rollouts of $4 \times 5$ steps, one
+        gradient step per rollout, $\lambda = 1$, learning rate $7 \cdot 10^{-4}$; 15,000 updates per run) collapses to
+        the trivial policy: all three seeds drive at 20.1\,m/s, the speed of \emph{slower}, with a balanced return of
+        2.92 [2.70, 3.14], significantly below \ppo{}. A first, misconfigured variant with a single full-batch step per
+        2,000-step rollout made only 150 updates and is reported only as undertrained (grey row in
+        \cref{fig:supplementary}).
+  \item \textbf{Stronger entropy bonus.} Raising $c_{\mathrm{ent}}$ from 0.01 to 0.1 on the two extreme presets does not
+        make \ppo{} faster: 20.8 and 21.6\,m/s for efficiency and safety, against 22.6 and 22.4 for the main runs with
+        the same seeds. More exploration noise alone does not move the greedy policy out of slow driving.
+  \item \textbf{Speed-first reward.} The \code{speed} preset (\cref{sec:res-reward}) is the only change that does: 24.9
+        [24.1, 25.7]\,m/s with 3.7 overtakes per kilometre (2.7 times the balanced models) at a crash rate of 6\%.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{f6_supplementary}
+  \caption{Supplementary \ppo{} experiments on the test condition \code{main}: (a) return under the balanced preset
+  (recomputed from the episode components for every model) and (b) mean speed. Filled markers: main-grid runs with the
+  same seeds (reference); open markers: supplementary variants; mean over seeds with 95\% Student-$t$ interval, small
+  points: single seeds. The A2C-like variant makes only one full-batch gradient step per 2,000-step rollout and is
+  undertrained (grey row); its interval runs past the axis edges (arrows). Displayed intervals are clipped to the valid
+  range of the metric.}
+  \label{fig:supplementary}
+\end{figure}
+
+\begin{table}[H]
+  \centering
+  \caption{Numbers behind \cref{fig:supplementary}: mean over seeds with 95\% Student-$t$ interval (a negative bound
+  of a rate should be read as 0). ``Own'' is the return under the reward the run was trained with; ``Updates'' the
+  optimizer steps per run.}
+  \label{tab:supplementary}
+  \input{generated/tab_supplementary}
+\end{table}

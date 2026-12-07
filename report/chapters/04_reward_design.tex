@@ -1,10 +1,22 @@
 \section{Reward Design}\label{sec:reward}
 
 \subsection{State of the art}\label{sec:sota-reward}
-\todo{Draft with verified references: reward shaping (potential-based shaping preserves optimal policies,
-arbitrary shaping does not); reward hacking and specification gaming; safe RL (constrained MDPs, Lagrangian methods,
-shielding). Consequence for this work: a large collision penalty only changes the \emph{expected return}; it is not a
-guarantee of collision avoidance.}
+Knox et al.~\cite{knox2023reward} examine reward functions from the literature on reinforcement learning for
+autonomous driving and find that most of them fail simple sanity checks. They also find that reward design in this
+field is usually done by trial and error: the authors who described their process had tuned the weights of a linear
+reward until the agent learned a satisfying policy. Knox et al.\ argue that the reward is part of the problem
+specification and should be designed in isolation from the learning algorithm: a reward tuned on agents' performance
+overfits to the algorithm and training duration used for tuning, and a comparison of several algorithms then tends to
+favor unfairly the algorithm that was used during the tuning. We therefore fixed all reward weights before training and
+use the same rewards for both algorithms (\cref{sec:reward-configs}).
+
+Of their eight sanity checks we use three. \emph{Preference ordering:} for trajectories with an obvious human
+preference, such as crashing halfway against not driving at all, the return must rank them in the same order.
+\emph{Indifference point:} for three ordered trajectories, the success probability at which a gamble between the best
+and the worst one is worth as much as the middle one measures the risk the reward tolerates
+(\cref{eq:indifference}), which can be compared across rewards. \emph{Learnable loophole:} when learned policies show
+an undesirable pattern, one should check whether the reward permits or encourages it. \Cref{sec:reward-check} applies
+the first two checks before any training; \cref{sec:res-reward} returns to the third.
 
 \subsection{Reward configurations}\label{sec:reward-configs}
 
@@ -12,12 +24,10 @@ guarantee of collision avoidance.}
 The assignment asks for the default \env{HighwayEnv} reward and at least one alternative that rewards driving at an
 appropriate speed, penalizes collisions, and penalizes undesirable lane positioning and unnecessary lane changes, with
 three configurations: efficiency-oriented, safety-oriented and balanced. We therefore keep the environment's default
-reward as a reference and define three custom variants that share one functional form and differ only in their
-weights. All variants are used with both algorithms, and the weights were fixed before any agent was trained: they
+reward as a reference and define three custom presets that share one functional form and differ only in their
+weights. All presets are used with both algorithms, and the weights were fixed before any agent was trained: they
 were chosen from simple, interpretable considerations and checked only on scripted baseline policies, never tuned on
-the learning curves of \ddqn{} or \ppo{}. This avoids the trial-and-error reward tuning that Knox et
-al.~\cite{knox2023reward} identify as a source of unfair algorithm comparisons, since weights tuned with one
-algorithm tend to favor it.
+the learning curves of \ddqn{} or \ppo{} (\cref{sec:sota-reward}).
 
 \paragraph{Reward function.}
 All custom rewards are computed per step by a wrapper around the environment (\code{common/rewards.py}) from the
@@ -45,11 +55,11 @@ is; a larger collision weight only raises this survival bonus and shrinks the sp
 normalization, $w_{\mathrm{col}}$ is a direct penalty and the survival bonus disappears.
 
 \paragraph{Weights.}
-\Cref{tab:reward-weights} lists the three custom variants and the assignment's labels: Reward~A is efficiency,
+\Cref{tab:reward-weights} lists the three custom presets and the assignment's labels: Reward~A is efficiency,
 Reward~B safety and Reward~C balanced. The weights were set as round values that express the
 intended priorities: the speed weight decreases and the collision weight increases from efficiency to safety, and
-the keep-right and lane-change terms are absent from the efficiency variant and grow towards safety. In the safety
-variant the lane-change penalty (0.5) exceeds the largest reward of a single step ($0.2 + 0.1 = 0.3$), so a safety
+the keep-right and lane-change terms are absent from the efficiency preset and grow towards safety. In the safety
+preset the lane-change penalty (0.5) exceeds the largest reward of a single step ($0.2 + 0.1 = 0.3$), so a safety
 agent should change lanes only rarely, even when a lane change would help in dense traffic. The weights are defined
 in \code{REWARDS} in \code{common/config.py}.
 
@@ -61,7 +71,7 @@ in \code{REWARDS} in \code{common/config.py}.
   \label{tab:reward-weights}
   \begin{tabularx}{\linewidth}{@{}llccccX@{}}
     \toprule
-    Variant & Assignment & $w_{\mathrm{speed}}$ & $w_{\mathrm{right}}$ & $w_{\mathrm{col}}$ & $w_{\mathrm{lane}}$ & Intended behavior \\
+    Preset & Assignment & $w_{\mathrm{speed}}$ & $w_{\mathrm{right}}$ & $w_{\mathrm{col}}$ & $w_{\mathrm{lane}}$ & Intended behavior \\
     \midrule
     Default    & default & \multicolumn{4}{c}{\env{HighwayEnv} default (normalized)} & Reference \\
     Efficiency & Reward A & 0.8 & 0.0 & 15 & 0.0 & Speed first, lane position irrelevant, tolerant of risk \\
@@ -74,10 +84,10 @@ in \code{REWARDS} in \code{common/config.py}.
 \subsection{Sanity check of the weights}\label{sec:reward-check}
 
 \paragraph{Preference ordering and indifference point.}
-Knox et al.~\cite{knox2023reward} propose sanity checks for driving rewards based on a few idealized trajectories.
-The preference-ordering test requires that a trajectory that crashes halfway is less preferred than a safe one that
-does not drive, and the safe one less than a successful trip. The indifference-point test then asks at which success
-probability $p$ a gamble between success and crash is worth exactly as much as the safe alternative:
+We apply the preference-ordering and indifference-point checks of \cref{sec:sota-reward} to idealized trajectories.
+The ordering must be: a trajectory that crashes halfway is less preferred than a safe one that does not drive, and the
+safe one less than a successful trip. The indifference point is the success probability $p$ at which a gamble between
+success and crash is worth exactly as much as the safe alternative:
 \begin{equation}
   G(\tau_{\mathrm{slow}}) = p\, G(\tau_{\mathrm{succ}}) + (1-p)\, G(\tau_{\mathrm{crash}})
   \quad\Longrightarrow\quad
@@ -104,7 +114,7 @@ $T/2$ at 25\,m/s ($r^{\mathrm{speed}} = 0.5$). Their undiscounted returns are
   \label{tab:reward-analytic}
   \begin{tabular}{@{}lccccc@{}}
     \toprule
-    Variant & $G_{\mathrm{crash}}$ & $G_{\mathrm{slow}}$ & $G_{\mathrm{succ}}$ & Ordering & Analytic $p$ \\
+    Preset & $G_{\mathrm{crash}}$ & $G_{\mathrm{slow}}$ & $G_{\mathrm{succ}}$ & Ordering & Analytic $p$ \\
     \midrule
     Default    & 12.3    & 22.0 & 30.0 & holds & 0.55 \\
     Efficiency & $-9.0$  & 0.0 & 24.0 & holds & 0.27 \\
@@ -114,13 +124,13 @@ $T/2$ at 25\,m/s ($r^{\mathrm{speed}} = 0.5$). Their undiscounted returns are
   \end{tabular}
 \end{table}
 
-All three variants pass the ordering test (\cref{tab:reward-analytic}), and their indifference points increase from
+All three presets pass the ordering test (\cref{tab:reward-analytic}), and their indifference points increase from
 efficiency to safety, so the intended gradient of caution is reflected in the reward and not only in the names. The
 default reward passes as well, but its crash costs only the survival reward forgone after it. Analytically, much
 smaller collision penalties would already keep the ordering ($w_{\mathrm{col}} > 6$ for efficiency, $> 1.5$ for
 balanced, $> 0$ for safety); the binding case is the empirical check below at low density, where crashes happen later
 and therefore cost less relative to the reward already collected. Among round values, 15, 20 and 30 are the smallest
-that pass this check at every density while keeping the gradient between the variants.
+that pass this check at every density while keeping the gradient between the presets.
 
 \paragraph{Empirical check on scripted policies.}
 The idealized trajectories ignore when crashes actually happen and which lane a slow vehicle uses, so we repeated the
@@ -132,12 +142,12 @@ episodes of the faster policy (of the idle policy where fewer than five exist).
 \begin{table}[H]
   \centering
   \small
-  \caption{Empirical indifference points on scripted policies (undiscounted returns; 5--95\% bootstrap intervals in
-  brackets).}
+  \caption{Empirical indifference points on scripted policies (undiscounted returns; 90\% bootstrap intervals,
+  5th--95th percentiles, in brackets).}
   \label{tab:reward-empirical}
   \begin{tabular}{@{}lcccc@{}}
     \toprule
-    Variant & Low density & Medium (training) & High density & Analytic \\
+    Preset & Low density & Medium (training) & High density & Analytic \\
     \midrule
     Efficiency & 0.11 (0.06--0.15) & 0.36 (0.33--0.38) & 0.46 (0.45--0.47) & 0.27 \\
     Balanced   & 0.55 (0.53--0.56) & 0.73 (0.72--0.75) & 0.74 (0.72--0.76) & 0.61 \\
@@ -146,19 +156,19 @@ episodes of the faster policy (of the idle policy where fewer than five exist).
   \end{tabular}
 \end{table}
 
-With undiscounted returns and with $\gam = 0.99$, the ordering holds for every variant at every density, and the
+With undiscounted returns and with $\gam = 0.99$, the ordering holds for every preset at every density, and the
 empirical indifference points keep the order efficiency $<$ balanced $<$ safety with non-overlapping bootstrap
 intervals (\cref{tab:reward-empirical}). The deviations from the analytic values follow from the crash time (later at
 low density, earlier at high density) and from the success reference, which at medium and high density is the idle
 policy at 25\,m/s rather than 30\,m/s. With $\gam = 0.99$ the empirical indifference points change by at most 0.04
 (efficiency 0.07 / 0.34 / 0.46, balanced 0.53 / 0.73 / 0.75, safety 0.81 / 0.90 / 0.90 at low / medium / high
 density). With $\gam = 0.9$ or $0.8$ a late crash is discounted so strongly that the
-efficiency and balanced variants fail the ordering at some densities, and only the safety variant passes everywhere.
-We therefore train both algorithms with $\gam \geq 0.99$.
+efficiency and balanced presets fail the ordering at some densities, and only the safety preset passes everywhere.
+We therefore train both algorithms with $\gam = 0.99$.
 
 \paragraph{What the check does not guarantee.}
 The check shows that the rewards rank idealized and scripted outcomes in the intended order; it does not show that a
 learned policy will avoid collisions. A collision penalty only changes the expected return, and an agent can still
 accept a crash risk below $1-p$, or fail to find a safe policy within the training budget. Returns are also not
-comparable across variants, since a collision costs 15, 20 or 30, so the variants are compared through driving
+comparable across presets, since a collision costs 15, 20 or 30, so the presets are compared through driving
 behavior (collision rate, speed, completed episodes, lane use) rather than return.
