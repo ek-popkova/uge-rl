@@ -1,0 +1,196 @@
+{
+  "status": "finished",
+  "error": null,
+  "identity": {
+    "algorithm": "ppo",
+    "train_reward": "balanced",
+    "train_density": "medium",
+    "seed": 2,
+    "variant": "main",
+    "role": "main",
+    "overridden_keys": []
+  },
+  "hyperparameters": {
+    "lr": 0.0003,
+    "gamma": 0.99,
+    "gae_lambda": 0.95,
+    "clip_range": 0.2,
+    "n_envs": 4,
+    "n_steps": 500,
+    "n_epochs": 10,
+    "minibatch_size": 100,
+    "ent_coef": 0.01,
+    "vf_coef": 0.5,
+    "max_grad_norm": 0.5,
+    "target_kl": null,
+    "policy_loss": "clip",
+    "kl_target": 0.01,
+    "kl_beta_init": 1.0,
+    "hidden_sizes": [
+      256,
+      256
+    ],
+    "activation": "relu",
+    "obs_flatten": true,
+    "ppo_shared_trunk": false,
+    "device": "cpu"
+  },
+  "budget": {
+    "total_env_steps": 300000,
+    "val_every_env_steps": 12000,
+    "val_n_episodes": 20,
+    "checkpoint_every_env_steps": 10000,
+    "milestone_fractions": [
+      0.1,
+      0.25,
+      0.5
+    ]
+  },
+  "budget_overrides": [],
+  "resolved": {
+    "rollout_size": 2000
+  },
+  "placeholders_in_use": [],
+  "env": {
+    "env_id": "highway-fast-v0",
+    "config": {
+      "observation": {
+        "type": "Kinematics"
+      },
+      "action": {
+        "type": "DiscreteMetaAction"
+      },
+      "simulation_frequency": 5,
+      "policy_frequency": 1,
+      "other_vehicles_type": "highway_env.vehicle.behavior.IDMVehicle",
+      "screen_width": 600,
+      "screen_height": 150,
+      "centering_position": [
+        0.3,
+        0.5
+      ],
+      "scaling": 5.5,
+      "show_trajectories": false,
+      "render_agent": true,
+      "offscreen_rendering": true,
+      "manual_control": false,
+      "real_time_rendering": false,
+      "neighbour_vehicles_connected_lanes": false,
+      "lanes_count": 3,
+      "vehicles_count": 20,
+      "controlled_vehicles": 1,
+      "initial_lane_id": null,
+      "duration": 30,
+      "ego_spacing": 1.5,
+      "vehicles_density": 0.7,
+      "collision_reward": -1,
+      "right_lane_reward": 0.1,
+      "high_speed_reward": 0.4,
+      "lane_change_reward": 0,
+      "reward_speed_range": [
+        20,
+        30
+      ],
+      "normalize_reward": true,
+      "offroad_terminal": false
+    },
+    "reward": "balanced",
+    "reward_weights": {
+      "w_speed": 0.4,
+      "w_right": 0.1,
+      "w_collision": 20.0,
+      "w_lane": 0.1
+    },
+    "action_index": {
+      "LANE_LEFT": 0,
+      "IDLE": 1,
+      "LANE_RIGHT": 2,
+      "FASTER": 3,
+      "SLOWER": 4
+    },
+    "observation_shape": [
+      5,
+      5
+    ],
+    "near_miss_ttc": 1.5,
+    "reversal_window": 3
+  },
+  "reproducibility": {
+    "git": {
+      "commit": "374f02ce7418fbb3e95014cf5d4b1e6901a51d3d",
+      "dirty": false
+    },
+    "versions": {
+      "python": "3.13.3",
+      "torch": "2.15.0+cpu",
+      "gymnasium": "1.4.0",
+      "highway_env": "1.12.1",
+      "numpy": "2.5.5",
+      "pandas": "3.1.1"
+    },
+    "os": "Windows-11-10.0.26300-SP0",
+    "hostname": "ek_popkova",
+    "cpu_model": "Intel(R) Core(TM) Ultra 9 285H",
+    "logical_cores": 16,
+    "thread_env_vars": {
+      "OMP_NUM_THREADS": "1",
+      "MKL_NUM_THREADS": "1",
+      "OPENBLAS_NUM_THREADS": "1"
+    },
+    "torch_num_threads": 1,
+    "device": "cpu",
+    "workers": 1,
+    "onedrive_path": false
+  },
+  "timing": {
+    "start_time": "2026-11-28T23:14:08+00:00",
+    "end_time": "2026-11-29T07:33:45+00:00",
+    "total_wall_s": 29966.68060350002,
+    "env_time_s": 27771.623460497183,
+    "update_time_s": 552.7688871999853,
+    "val_time_s": 1394.9277960000036,
+    "checkpoint_time_s": 1.3968483999487944,
+    "train_steps_per_s": 10.504422526078107,
+    "post_training_benchmark_s": 12.353259399998933,
+    "quiet_benchmark_steps_per_s": 20.15480860275054,
+    "final_env_step": 300000,
+    "n_episodes": 10183,
+    "n_updates": 30000,
+    "n_gradient_samples": 3000000,
+    "n_val_points": 25
+  },
+  "model": {
+    "n_parameters": 146438
+  },
+  "inference": {
+    "median_ms": 0.1361,
+    "p90_ms": 0.19498000000000001,
+    "mean_ms": 0.2239383,
+    "n": 1000,
+    "warmup": 100,
+    "batch_size": 1,
+    "threads": 1,
+    "n_distinct_observations": 150
+  },
+  "logging": {
+    "update_log_every": 1
+  },
+  "milestones": [
+    {
+      "fraction": 0.1,
+      "env_step": 30000,
+      "path": "milestone_10pct.pt"
+    },
+    {
+      "fraction": 0.25,
+      "env_step": 76000,
+      "path": "milestone_25pct.pt"
+    },
+    {
+      "fraction": 0.5,
+      "env_step": 150000,
+      "path": "milestone_50pct.pt"
+    }
+  ],
+  "resumes": []
+}
