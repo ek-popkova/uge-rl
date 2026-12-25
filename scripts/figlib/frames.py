@@ -52,6 +52,11 @@ DEFAULT_MODELS = (
     Model("ppo", "balanced", "main", 0, "PPO balanced"),
     Model("ppo", "speed", "supp-speed", 0, "PPO speed (supp.)"),
 )
+# DDQN vs PPO under the same reward (training seed 0, main condition: the report video rule, CLAUDE.md "videos").
+ALGO_MODELS = (
+    Model("ppo", "balanced", "main", 0, "PPO balanced"),
+    Model("ddqn", "balanced", "main", 0, "Double DQN balanced"),
+)
 
 
 @dataclass(frozen=True)
@@ -214,7 +219,7 @@ def frame_label(t: int, trace: Trace, crashed_here: bool) -> str:
 
 
 def fig_frames(models: Sequence[Model] = DEFAULT_MODELS, condition: str = "main", n_frames: int = 3,
-               root: Path = ROOT / "results", video_dir: Path = VIDEO_DIR):
+               root: Path = ROOT / "results", video_dir: Path = VIDEO_DIR, name: str = "f8_frames"):
     """Record (if needed), replay and assemble the frame figure.
 
     Returns ``([Figure], episodes, videos)``; three empty lists if the test CSVs of the models are missing."""
@@ -285,4 +290,4 @@ def fig_frames(models: Sequence[Model] = DEFAULT_MODELS, condition: str = "main"
                + "Full videos: appendix.")
     log.info("F8 frames (seed: steps): %s", chosen)
     all_videos = [p for m in models for p in videos[m]]
-    return [Figure("f8_frames", fig, caption)], episodes, all_videos
+    return [Figure(name, fig, caption)], episodes, all_videos
