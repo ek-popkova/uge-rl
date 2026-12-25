@@ -158,8 +158,12 @@ supplementary preset, \code{speed} ($w_{\mathrm{speed}} = 1$, $w_{\mathrm{right}
 $w_{\mathrm{lane}} = 0.05$ in \cref{eq:reward}). It was added after the main grid, with weights fixed analytically
 before its runs: by \cref{eq:indifference}, driving fast is worth more than driving slowly as soon as at least 8\% of
 the episodes end without a collision, a much more risk-tolerant indifference point than those of
-\cref{tab:reward-analytic}, and the small lane-change penalty discourages the weaving described below. It is trained
-with \ppo{} only and is not part of the \ddqn{} vs.\ \ppo{} comparison.
+\cref{tab:reward-analytic}, and the small lane-change penalty discourages the weaving described below.
+This preset was designed after seeing that \ppo{} drives slowly, which is the practice Knox et
+al.~\cite{knox2023reward} warn against in a comparison of algorithms (\cref{sec:sota-reward}). We therefore use it only
+as a diagnostic, trained with \ppo{} only: it tests whether \ppo{} can learn faster driving in this setup when the
+reward makes speed pay off earlier. The \ddqn{} vs.\ \ppo{} comparison itself uses only the four presets fixed before
+training.
 
 \begin{table}[!htbp]
   \centering
