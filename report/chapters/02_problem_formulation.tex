@@ -8,7 +8,7 @@ physics at 5\,Hz instead of 15\,Hz, checks collisions only for the ego vehicle, 
 20 vehicles it ran about 2.5 times faster per step in our measurements, which made five training seeds per
 configuration affordable within the 300k-step budget. To check that the coarser physics does not change the task, we
 evaluate every model also on \env{highway-v0} with the configuration of \cref{tab:env-config} (including the ego
-spacing of 1.5), at 15\,Hz and with collisions between other vehicles enabled (the \emph{precise} test condition,
+spacing of 1.5), at 15\,Hz and with collisions between other vehicles enabled (the \code{precise} test condition,
 \cref{sec:eval-protocol}); for the scripted baselines, crash rates differ by at most 3
 percentage points and mean speeds by at most 0.12\,m/s between the two variants. \Cref{tab:env-config} lists the
 configuration; it matches \code{BASE\_CONFIG} and \code{DENSITIES} in \code{common/config.py}.
@@ -22,7 +22,7 @@ configuration; it matches \code{BASE\_CONFIG} and \code{DENSITIES} in \code{comm
     \toprule
     Parameter & Value & Note \\
     \midrule
-    Environment          & \env{highway-fast-v0} & training and all test conditions except \emph{precise} \\
+    Environment          & \env{highway-fast-v0} & training and all test conditions except \code{precise} \\
     Lanes                & 3 & default of \env{highway-fast-v0} \\
     Other vehicles       & 20 & default of \env{highway-fast-v0} \\
     Episode duration     & 30\,s $=$ 30 decision steps & default of \env{highway-fast-v0} \\
@@ -37,9 +37,9 @@ configuration; it matches \code{BASE\_CONFIG} and \code{DENSITIES} in \code{comm
 The densities were chosen on scripted policies before any agent was trained. At medium density the default cruising
 policy (idle) crashed in 54\% of the 50 pilot episodes while a policy that only slows down never crashed, so the
 trade-off between speed and safety is present; low density is easy and high density is hard but still feasible for the
-slow policy. On the 100 test episodes idle crashes in 71\% (Wilson 95\% interval 61--79\%, \cref{tab:baselines}); the pilot
-estimate is lower, but its interval (about 40--67\%) overlaps with the test one, and the pilot and test episodes use
-different seeds.
+slow policy. On the 100 test episodes idle crashes in 71\% (Wilson 95\% interval 61--79\%, \cref{tab:baselines}); the
+pilot estimate is lower (interval about 40--67\%), a difference at the edge of what 50 and 100 episodes with different
+seeds can produce by chance.
 
 \subsubsection{Observation space}
 The observation is the \env{Kinematics} observation of \env{HighwayEnv} with default settings: a $5 \times 5$ array with
@@ -87,7 +87,7 @@ chosen actions.
 An episode terminates when the ego vehicle collides with another vehicle, and is truncated when the time limit of
 30\,s is reached. Leaving the road is not a termination condition (\code{offroad\_terminal} is off). In training, only
 a collision is treated as a terminal state; at a truncation the value of the next state is bootstrapped, because the
-observation does not contain the remaining time.
+observation does not contain the remaining time~\cite{pardo2018timelimits}.
 
 \subsubsection{Default reward}
 The default reward of \env{HighwayEnv} combines four components, each in $[0,1]$: a collision indicator $c_t$, a
@@ -113,18 +113,23 @@ approximately; this is why the time limit is treated as a truncation rather than
 (\cref{sec:termination}).
 \begin{itemize}
   \item $\mathcal{S}$: the \env{Kinematics} observation, a $5 \times 5$ array with entries in $[-1, 1]$ (25
-        features). It is a partial view of the traffic, since only the four nearest vehicles ahead are observed;
+        features). It is a partial view of the traffic, since only the four nearest vehicles ahead (or just behind) are
+        observed;
   \item $\mathcal{A}$: the five meta-actions of \cref{tab:actions}, $|\mathcal{A}| = 5$;
-  \item $P(\state' \mid \state, \action)$: the simulator dynamics and the behavior of the other vehicles (IDM car
-        following and MOBIL lane changes with randomized parameters), stochastic through the initial traffic and the
-        behavior parameters;
+  \item $P(\state' \mid \state, \action)$: the simulator dynamics and the behavior of the other vehicles (car following
+        with the Intelligent Driver Model, IDM~\cite{treiber2000idm}, and lane changes with the MOBIL model,
+        ``minimizing overall braking induced by lane changes''~\cite{kesting2007mobil}, with randomized parameters),
+        stochastic through the initial traffic and the behavior parameters;
   \item $R(\state, \action, \state')$: the default reward~\eqref{eq:default-reward} or one of the custom rewards of
         \cref{sec:reward}; it depends on the outcome of the step (collision, completed lane change);
-  \item $\gam = 0.99$ for both algorithms; $T = 30$ decision steps (60 in the \emph{long} test condition).
+  \item $\gam = 0.99$ for both algorithms; $T = 30$ decision steps (60 in the \code{long} test condition).
 \end{itemize}
 The agent maximizes the expected discounted return
 \begin{equation}
   J(\pol) = \E_{\pol}\!\left[\sum_{t=0}^{T-1} \gam^{t}\, R(\state_t, \action_t, \state_{t+1})\right].
   \label{eq:return}
 \end{equation}
+At the time limit both algorithms bootstrap the value of the next state, so their learning targets estimate the discounted
+return of an episode that only a collision ends ($T \to \infty$, finite because $\gam < 1$). Learned values can therefore
+exceed the largest return of a 30-step episode.
 

@@ -1,5 +1,13 @@
 \begin{abstract}
-\todo{Write last. 150--200 words: the task (safe and efficient highway driving), the two algorithms
-(\ddqn{} and \ppo{}), the reward designs and traffic densities studied, and the main findings
-\emph{with numbers} (e.g.\ collision rate, mean speed, sample efficiency of each algorithm).}
+We compare a value-based and a policy-based deep reinforcement learning method, Double DQN and PPO, both implemented
+from scratch, on the highway task of \env{HighwayEnv}: drive fast in dense traffic without colliding. Both algorithms
+share the network size, a budget of 300,000 environment steps, five training seeds and an evaluation on held-out test
+episodes, and both are trained with four reward presets that weigh speed against safety differently. The two methods
+learn opposite driving styles. Double DQN drives at 27.6--29.6\,m/s, close to the maximum speed, and crashes in
+6--15\% of the test episodes; it reaches both pre-registered target levels in every run, the stronger one after
+70,000--91,000 steps on average. PPO drives at 21.1--22.3\,m/s and crashes in at most 1\% of the episodes, but reaches
+neither target level. PPO is the more robust method: it adapts its speed to unseen traffic densities and is insensitive
+to its hyper-parameters, whereas Double DQN crashes in 29--60\% of the episodes at high density and depends on its
+learning rate. An analysis of the reward weights by their indifference point explains why the presets lead PPO to slow
+driving and Double DQN to fast driving, and why the collision weight alone controls the trade-off poorly.
 \end{abstract}
