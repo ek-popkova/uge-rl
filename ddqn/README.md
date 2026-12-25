@@ -1,6 +1,6 @@
 # Double DQN
 
-Value-based agent. Owner: NAME_1 (all DDQN runs, tuning and sensitivity are trained on the DDQN machine; see the root README, "Team").
+Value-based agent. Owner: Achraf Içame (all DDQN runs, tuning and sensitivity are trained on the DDQN machine; see the root README, "Team").
 
 Code: `buffer.py` (uniform circular replay buffer; stores `terminated` only, so a time-limit truncation bootstraps), `agent.py`
 (`DDQNAgent`: the shared 25-256-256-5 Q-network, greedy / epsilon-greedy `act`, self-describing checkpoints), `train.py`

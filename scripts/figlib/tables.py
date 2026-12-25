@@ -201,7 +201,7 @@ def table_reward_design(data: ResultsData, condition: str = "main") -> list[Tabl
     n_ret, n_beh = len(presets), len(T2_BEHAVIOUR)
     header = [
         row("", f"\\multicolumn{{{n_ret}}}{{c}}{{Return under preset}}",
-            f"\\multicolumn{{{n_beh}}}{{c}}{{Behaviour}}"),
+            f"\\multicolumn{{{n_beh}}}{{c}}{{Behavior}}"),
         f"\\cmidrule(lr){{2-{1 + n_ret}}}\\cmidrule(l){{{2 + n_ret}-{1 + n_ret + n_beh}}}",
         row(stack("Model", "(trained on)"), *presets, *[h for _, h, _ in T2_BEHAVIOUR]),
     ]
@@ -222,7 +222,7 @@ def table_reward_design(data: ResultsData, condition: str = "main") -> list[Tabl
             body.append(row(policy, *[num(b[f"return_{p}"], T2_RETURN_DIGITS) for p in presets],
                             *[stat_cell(b, m, d) for m, _, d in T2_BEHAVIOUR]))
     # 8 interval columns: \small is 36 pt wider than the text width, so this one table uses \footnotesize
-    tex = wrap("@{}l" + "c" * (n_ret + n_beh) + "@{}", header, body, size="\\footnotesize", sep="3pt")
+    tex = wrap("@{}l" + "c" * (n_ret + n_beh) + "@{}", header, body, size="\\footnotesize", sep="2.4pt")
     caption = (f"Reward design on the test condition \\code{{{condition}}}: every model scored under all four reward "
                "presets (returns recomputed from the episode components) next to its behaviour; bold = the preset the "
                "model was trained with. Mean over training seeds with 95\\% Student-$t$ interval. The supplementary "
@@ -272,7 +272,7 @@ def table_conditions(data: ResultsData) -> list[Table]:
     tex = wrap("@{}l" + "c" * ncols + "@{}", header, body, size="\\small", sep="2.3pt")
     caption = ("Robustness to the episode length and the simulation frequency: main-grid models on \\code{main} "
                "(30\\,s, 5\\,Hz), \\code{long} (60\\,s episodes) and \\code{precise} (15\\,Hz physics, collisions between "
-               "other vehicles enabled). Crashes per 100\\,km (ratio of sums) compare the two episode lengths fairly. "
+               "other vehicles enabled). Crashes per 100\\,km (ratio of sums) normalize for the distance driven. "
                "Mean over training seeds with 95\\% Student-$t$ interval; baselines with the Wilson interval for the "
                "crash rate.")
     return [Table("tab_conditions", tex, caption)]

@@ -8,7 +8,7 @@ One section per figure / table: suggested label, how to include it, a factual dr
 - placement: results chapter
 - include: `\includegraphics[width=\textwidth]{f1_tradeoff}`
 
-Speed--safety trade-off on the test condition \code{main} (100 test episodes per model). (a) all policies; (b) zoom on the 45 trained models. Colour = training reward, marker = algorithm; small points are single training seeds, large points the mean over seeds with 95\% Student-$t$ intervals in both directions; open markers are the supplementary \code{speed} preset. Grey markers are the scripted baselines. Shaded: regions of the pre-registered target levels (crash rate and mean speed bounds; the targets themselves are evaluated on the validation seeds). Displayed intervals are clipped to the valid range of the metric (rates in [0, 1], counts $\geq 0$).
+Speed--safety trade-off on the test condition \code{main} (100 test episodes per model). (a) all policies, dashed boxes: the zoomed windows; (b) zoom on the Double DQN main-grid models; (c) zoom on the PPO main-grid models (axis ranges differ between the panels). Colour = training reward, marker = algorithm; small points are single training seeds, large points the mean over seeds with 95\% Student-$t$ intervals in both directions; open markers are the supplementary \code{speed} preset. Grey markers are the scripted baselines. Shaded: regions of the pre-registered target levels (crash rate and mean speed bounds; the targets themselves are evaluated on the validation seeds). Displayed intervals are clipped to the valid range of the metric (rates in [0, 1], counts $\geq 0$).
 
 ## f2_learning_curves
 
@@ -16,7 +16,7 @@ Speed--safety trade-off on the test condition \code{main} (100 test episodes per
 - placement: results chapter
 - include: `\includegraphics[width=\textwidth]{f2_learning_curves}`
 
-Learning curves of the main grid; curves and baselines are on the validation seeds (20 episodes per point, every 12{,}000 env steps). Mean over 5 training seeds with 95\% Student-$t$ band. (a) return gain over the \code{slower} baseline: the return under the reward the model was trained with minus the return of \code{slower} under the same reward on the same seeds, so all presets share one scale (0 = as good as always braking); (b) mean speed; (c) crash rate; (d) lane changes per episode. Triangles: mean step of the pre-registered plateau of the return (\code{steps\_to\_plateau}). Dashed grey lines: scripted baselines. Displayed intervals are clipped to the valid range of the metric (rates in [0, 1], counts $\geq 0$).
+Learning curves of the main grid, Double DQN (left) and PPO (right); curves and baselines are on the validation seeds (20 episodes per point, every 12{,}000 env steps). Mean over 5 training seeds with 95\% Student-$t$ band. row 1: return gain over the \code{slower} baseline (the return under the reward the model was trained with minus the return of \code{slower} under the same reward on the same seeds, so all presets share one scale; 0 = as good as always braking); row 2: mean speed; row 3: crash rate; row 4: lane changes per episode. Crash rate and lane changes share the y axis across the columns; return and speed are scaled per column. Triangles: mean step of the pre-registered plateau of the return (\code{steps\_to\_plateau}). Dashed grey lines: scripted baselines (in the speed row only those inside the range of the curves). Displayed intervals are clipped to the valid range of the metric (rates in [0, 1], counts $\geq 0$).
 
 ## f3_actions
 
@@ -32,7 +32,7 @@ Share of the five meta-actions on the test condition \code{main}: mean over trai
 - placement: results chapter
 - include: `\includegraphics[width=\textwidth]{f4_density}`
 
-Generalisation to unseen traffic densities: (a) mean speed and (b) crash rate of the main-grid models (trained on the medium density) on the low, medium and high density test conditions; mean over 5 training seeds with 95\% Student-$t$ intervals. Grey dashed lines: scripted baselines (100 test episodes each). In (b) the axis shows the range of the trained models; baselines above it are drawn as arrows at the top edge with their crash rate printed. Displayed intervals are clipped to the valid range of the metric (rates in [0, 1], counts $\geq 0$).
+Generalisation to unseen traffic densities: mean speed (top) and crash rate (bottom) of the main-grid models (Double DQN left, PPO right), trained on the medium density and tested on the low, medium and high density conditions; mean over 5 training seeds with 95\% Student-$t$ intervals, the y axis shared within a row. Grey dashed lines: scripted baselines (100 test episodes each). Displayed intervals are clipped to the valid range of the metric (rates in [0, 1], counts $\geq 0$).
 
 ## f5_sensitivity
 
@@ -81,6 +81,14 @@ PPO training diagnostics of the main grid from \code{update\_log.csv}, averaged 
 - include: `\includegraphics[width=\textwidth]{f8_frames}`
 
 Frames of the same test episodes (condition \code{main}) driven by PPO balanced (training seed 0) and by PPO speed (supplementary) (training seed 0) (frame border = reward colour), final checkpoints, deterministic actions; each frame is cropped around the green ego vehicle (traffic drives to the right) and labelled with the time, the ego speed and lane. Speed, lane and overtakes come from a replay of the same seeds without rendering (identical to the test episodes: same length and outcome). Seeds 10000, 10001: both models complete the episode and the second passes the most vehicles more than the first; shown are the steps around its first overtake, the same steps for both models. Seed 10012 (failure case): the last steps up to the crash. Full videos: appendix.
+
+## f8b_frames_ddqn
+
+- label: `fig:frames-ddqn`
+- placement: results chapter
+- include: `\includegraphics[width=\textwidth]{f8b_frames_ddqn}`
+
+Frames of the same test episodes (condition \code{main}) driven by PPO balanced (training seed 0) and by Double DQN balanced (training seed 0) (frame border = reward colour), final checkpoints, deterministic actions; each frame is cropped around the green ego vehicle (traffic drives to the right) and labelled with the time, the ego speed and lane. Speed, lane and overtakes come from a replay of the same seeds without rendering (identical to the test episodes: same length and outcome). Seeds 10010, 10095: both models complete the episode and the second passes the most vehicles more than the first; shown are the steps around its first overtake, the same steps for both models. Seed 10001 (failure case): the last steps up to the crash. Full videos: appendix.
 
 ## tab_conditions
 

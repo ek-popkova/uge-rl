@@ -2,7 +2,7 @@
 
 \paragraph{Resources.}
 Code repository: \url{https://github.com/ek-popkova/uge-rl}. Videos of the learned policies: \todo{URL}. The
-episodes shown in \cref{fig:frames} (\ppo{}) are in the following files (not under version control):
+episodes shown in \cref{fig:frames,fig:frames-ddqn} are in the following files (not under version control):
 \input{generated/videos}
 
 \paragraph{Repository structure.}
@@ -20,7 +20,7 @@ evaluation conditions (\cref{tab:repo}).
     \code{common/}  & env configuration and factory, reward wrapper, evaluation, metrics, \code{Agent} interface \\
     \code{ddqn/}    & Double DQN agent and training script \\
     \code{ppo/}     & PPO agent and training script \\
-    \code{scripts/} & random baseline, video recording \\
+    \code{scripts/} & baseline and final evaluation, run queue, figures and tables, video recording \\
     \code{report/}  & this report (LaTeX) \\
     \bottomrule
   \end{tabularx}
@@ -37,21 +37,46 @@ Windows 11). At most eight simulator processes ran at the same time on each mach
 eight processes gave 5.9 times the throughput of one, and twelve only 9\% more than eight.
 
 \paragraph{Commands.}
-From the repository root (on Windows the interpreter is \code{.venv\textbackslash Scripts\textbackslash python.exe}):
+The commands run from the repository root. On Windows the interpreter is
+\code{.venv\textbackslash Scripts\textbackslash python.exe}.
 \begin{verbatim}
+git clone https://github.com/ek-popkova/uge-rl
+cd uge-rl
+python -m venv .venv                             # Python 3.13, then activate
 pip install -r requirements-lock.txt
 python scripts/check_env.py                      # exit 0 = identical versions
 python -m pytest                                 # full test suite
-python -m scripts.eval_baselines --workers 8     # scripted baselines, all conditions
+
+# figures and tables from our published results, no training
+python -m scripts.make_figures --no-video
+
+# retraining: move the published results aside first
+mv results results_published
+python -m scripts.eval_baselines --workers 8     # scripted baselines
 
 # one training run (main grid: --seed 0..4, all four rewards)
 python -m ddqn.train --reward balanced --seed 0 --force
 python -m ppo.train  --reward balanced --seed 0 --force
 
+# all runs of one algorithm (resumable queue)
+python -m scripts.run_queue --algo ddqn --plan main sensitivity
+python -m scripts.run_queue --algo ppo  --plan main sensitivity supplementary
+
 # tuning run (seed 99, balanced reward only)
 python -m ddqn.train --reward balanced --seed 99 --variant tune-lr1e-4 \
-    --set lr=0.0001 --force
+    --set lr=0.0001 --set target_update_interval=500 --force
+
+# final evaluation of all runs, then the figures and tables of this report
+python -m scripts.evaluate_runs --workers 8 --force
+python -m scripts.make_figures
 \end{verbatim}
+The repository contains the validation and update logs and the per-episode test results of our runs, so all figures and
+tables except the frame figures can be rebuilt without training. The training scripts refuse to write into a run
+directory that already holds results, and the evaluation skips results that exist, so the folder \code{results} has to
+be renamed before retraining. The checkpoints are not in the repository; the videos and the frame figures need the
+training runs first. The tuning runs were made with the defaults of that time ($C = 500$), which the example sets
+explicitly.
+
 Each run writes its logs, checkpoints and \code{run\_meta.json} (configuration, git commit, library versions, hardware,
 timings) to \code{results/runs/<algo>/<reward>/<variant>/seed<s>/}. Seeds: training 0--4, sensitivity 0--2, tuning 99,
 validation episodes 20000--20019, test episodes 10000--10099.
@@ -96,18 +121,20 @@ validation episodes 20000--20019, test episodes 10000--10099.
 \ddqn{}: tuning varied only $\alpha$ ($10^{-4}$), $C$ (2,000) and $n_{\mathrm{grad}}$ (2), one at a time around the
 defaults; the rule of \cref{sec:hp-selection} selected $C = 2{,}000$ and kept the other two (mean balanced return over the
 last three validation points: 9.65 for $C = 2{,}000$, 9.28 for $n_{\mathrm{grad}} = 2$, 8.67 for the defaults, 3.45 for
-$\alpha = 10^{-4}$). Every value is the default of \code{DDQNConfig} in \code{common/train\_config.py}. \ppo{}: tuning varied the entropy coefficient (0.05) and the rollout length (2,000 and 4,000 steps), one at a time
-around the defaults; the rule of \cref{sec:hp-selection} selected the rollout of 2,000 (mean balanced return over the
-last three validation points: 4.86 for 2,000 steps, 4.06 for 4,000, 3.93 for $c_{\mathrm{ent}} = 0.05$, 3.82 for the
-defaults). The \ppo{} values are the defaults of \code{PPOConfig} in the same file.
+$\alpha = 10^{-4}$; the default is $C = 500$). Every value is the default of \code{DDQNConfig} in
+\code{common/train\_config.py}. \ppo{}: tuning varied the entropy coefficient (0.05) and the rollout length (2,000 and
+4,000 steps), one at a time around the defaults; the rule of \cref{sec:hp-selection} selected the rollout of 2,000 (mean
+balanced return over the last three validation points: 4.86 for 2,000 steps, 4.06 for 4,000, 3.93 for $c_{\mathrm{ent}}
+= 0.05$, 3.82 for the defaults, with a rollout of 1,000 steps). The \ppo{} values are the defaults of \code{PPOConfig}
+in the same file.
 
 \section{Additional figures}\label{app:figures}
 
 \begin{figure}[H]
   \centering
-  \includegraphics[width=0.8\textwidth]{f5b_sensitivity_speed}
-  \caption{Hyper-parameter sensitivity of \ppo{}, mean speed (balanced preset, test condition \code{main}, seeds 0--2),
-  one parameter varied at a time; layout as in \cref{fig:sensitivity}.}
+  \includegraphics[width=\textwidth]{f5b_sensitivity_speed}
+  \caption{Hyper-parameter sensitivity of \ddqn{} (a, b) and \ppo{} (c, d), mean speed (balanced preset, test condition
+  \code{main}, seeds 0--2), one parameter varied at a time; layout as in \cref{fig:sensitivity}.}
   \label{fig:sensitivity-speed}
 \end{figure}
 
@@ -120,4 +147,14 @@ defaults). The \ppo{} values are the defaults of \code{PPOConfig} in the same fi
   probability ratios; (d) explained variance of the critic. Displayed intervals are clipped to the valid range of the
   metric.}
   \label{fig:diagnostics-ppo}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=\textwidth]{f7_diagnostics_ddqn}
+  \caption{\ddqn{} training diagnostics of the main grid, averaged per seed over bins of 6{,}000 environment steps, then
+  mean over 5 seeds with 95\% Student-$t$ band. (a) mean squared TD error on the sampled batch (the optimized loss is
+  the Huber loss of the same errors); (b) mean $Q(s,a)$ of the online network for the actions in the sampled batch; (c) exploration rate $\varepsilon$; (d) gradient norm before clipping. Displayed intervals are clipped
+  to the valid range of the metric.}
+  \label{fig:diagnostics-ddqn}
 \end{figure}

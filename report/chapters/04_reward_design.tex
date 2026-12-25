@@ -10,24 +10,25 @@ overfits to the algorithm and training duration used for tuning, and a compariso
 favor unfairly the algorithm that was used during the tuning. We therefore fixed all reward weights before training and
 use the same rewards for both algorithms (\cref{sec:reward-configs}).
 
-Of their eight sanity checks we use three. \emph{Preference ordering:} for trajectories with an obvious human
-preference, such as crashing halfway against not driving at all, the return must rank them in the same order.
-\emph{Indifference point:} for three ordered trajectories, the success probability at which a gamble between the best
-and the worst one is worth as much as the middle one measures the risk the reward tolerates
-(\cref{eq:indifference}), which can be compared across rewards. \emph{Learnable loophole:} when learned policies show
-an undesirable pattern, one should check whether the reward permits or encourages it. \Cref{sec:reward-check} applies
-the first two checks before any training; \cref{sec:res-reward} returns to the third.
+Of their eight sanity checks we use four. \emph{Preference ordering:} for trajectories with an obvious human preference,
+such as crashing halfway against not driving at all, the return must rank them in the same order. \emph{Indifference
+point:} for three ordered trajectories, the success probability at which a gamble between the best and the worst one is
+worth as much as the middle one measures the risk the reward tolerates (\cref{eq:indifference}), which can be compared
+across rewards. \emph{Learnable loophole} and \emph{missing attribute:} when learned policies show an undesirable
+pattern, one should check whether the reward encourages it (a loophole) or is merely indifferent to it (a missing
+attribute). \Cref{sec:reward-check} applies the first two checks before any training; \cref{sec:res-reward} returns to
+the other two.
 
 \subsection{Reward configurations}\label{sec:reward-configs}
 
 \paragraph{Design goals.}
 The assignment asks for the default \env{HighwayEnv} reward and at least one alternative that rewards driving at an
-appropriate speed, penalizes collisions, and penalizes undesirable lane positioning and unnecessary lane changes, with
-three configurations: efficiency-oriented, safety-oriented and balanced. We therefore keep the environment's default
-reward as a reference and define three custom presets that share one functional form and differ only in their
-weights. All presets are used with both algorithms, and the weights were fixed before any agent was trained: they
-were chosen from simple, interpretable considerations and checked only on scripted baseline policies, never tuned on
-the learning curves of \ddqn{} or \ppo{} (\cref{sec:sota-reward}).
+appropriate speed, penalizes collisions, and penalizes undesirable lane positioning and unnecessary lane changes, and
+suggests three configurations: efficiency-oriented, safety-oriented and balanced. We therefore keep the environment's
+default reward as a reference and define three custom presets that share one functional form and differ only in their
+weights. All presets are used with both algorithms, and the weights were fixed before any agent was trained: they were
+chosen from simple, interpretable considerations and checked only on scripted baseline policies, never tuned on the
+learning curves of \ddqn{} or \ppo{} (\cref{sec:sota-reward}).
 
 \paragraph{Reward function.}
 All custom rewards are computed per step by a wrapper around the environment (\code{common/rewards.py}) from the
@@ -129,8 +130,9 @@ efficiency to safety, so the intended gradient of caution is reflected in the re
 default reward passes as well, but its crash costs only the survival reward forgone after it. Analytically, much
 smaller collision penalties would already keep the ordering ($w_{\mathrm{col}} > 6$ for efficiency, $> 1.5$ for
 balanced, $> 0$ for safety); the binding case is the empirical check below at low density, where crashes happen later
-and therefore cost less relative to the reward already collected. Among round values, 15, 20 and 30 are the smallest
-that pass this check at every density while keeping the gradient between the presets.
+and therefore cost less relative to the reward already collected. There 15 is close to the smallest round value that
+keeps the ordering for efficiency, whereas 20 and 30 are larger than the ordering requires: they were chosen as round
+values that keep a clear gradient of caution between the presets.
 
 \paragraph{Empirical check on scripted policies.}
 The idealized trajectories ignore when crashes actually happen and which lane a slow vehicle uses, so we repeated the
@@ -169,6 +171,7 @@ We therefore train both algorithms with $\gam = 0.99$.
 \paragraph{What the check does not guarantee.}
 The check shows that the rewards rank idealized and scripted outcomes in the intended order; it does not show that a
 learned policy will avoid collisions. A collision penalty only changes the expected return, and an agent can still
-accept a crash risk below $1-p$, or fail to find a safe policy within the training budget. Returns are also not
-comparable across presets, since a collision costs 15, 20 or 30, so the presets are compared through driving
-behavior (collision rate, speed, completed episodes, lane use) rather than return.
+accept a crash risk below $1-p$, or fail to find a safe policy within the training budget. The indifference points also
+refer to 30-step episodes, whereas training bootstraps at the time limit, so they describe the training objective only
+approximately. Returns are also not comparable across presets, since a collision costs 15, 20 or 30, so the presets are
+compared through driving behavior (collision rate, speed, completed episodes, lane use) rather than return.

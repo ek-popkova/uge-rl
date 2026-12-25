@@ -50,8 +50,8 @@ Custom rewards are computed by `common.rewards.CustomRewardWrapper` from the rew
 | Variant (assignment) | w_speed | w_right | w_collision | w_lane | analytic p | Meaning |
 |---|---:|---:|---:|---:|---:|---|
 | `efficiency` (Reward A) | 0.8 | 0.0 | 15 | 0.0 | 0.27 | Speed first, lane position irrelevant, risk-tolerant. |
-| `balanced` (Reward B) | 0.4 | 0.1 | 20 | 0.1 | 0.61 | Moderate speed, keep right, mild lane-change penalty. |
-| `safety` (Reward C) | 0.2 | 0.1 | 30 | 0.5 | 0.83 | Weak speed incentive, harsh crash penalty, costly lane changes. |
+| `balanced` (Reward C) | 0.4 | 0.1 | 20 | 0.1 | 0.61 | Moderate speed, keep right, mild lane-change penalty. |
+| `safety` (Reward B) | 0.2 | 0.1 | 30 | 0.5 | 0.83 | Weak speed incentive, harsh crash penalty, costly lane changes. |
 
 `python -m common.config` prints the weights and the analytic indifference points (`common.config.indifference_point`).
 

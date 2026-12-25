@@ -1,10 +1,95 @@
 \section{Discussion}\label{sec:discussion}
 
 \subsection{Strengths and weaknesses}
-\todo{Per approach: \ddqn{} and \ppo{}.}
+
+\paragraph{\ddqn{}.}
+The value-based agent is the only one that reaches the target levels: every run reaches both, \code{strong} after
+70,000--91,000 environment steps on average (12,000 to 216,000 in single runs). Measured by the return it learns faster
+than \ppo{} under default and efficiency, but slower under safety (\cref{sec:res-ddqn-ppo}). It learns what neither
+scripted policy does, driving close to the maximum speed of 30\,m/s while avoiding most of the collisions that
+\emph{idle} and \emph{faster} run into. Its returns are the higher ones under three of the four presets, and the safety
+preset changes its behavior in the intended direction (\cref{sec:res-reward}). Its weaknesses are the other side of this
+speed: 6--15\% of its test episodes end in a collision and 46--78\% contain a near collision, the crash rate varies from
+2\% to 25\% between seeds, and the learned policy does not transfer to other densities. At high density it keeps driving
+fast and crashes in 29--60\% of the episodes, and at low density 8 of 20 models fall back to near-constant braking
+(\cref{sec:res-density}). The learning rate changes its result, and its value estimates have not converged after 300,000
+steps (\cref{sec:res-curves,sec:res-hp}).
+
+\paragraph{\ppo{}.}
+The policy-based agent is safe and stable: about 1\% crashed episodes or less for every main preset, hardly any near
+collisions, a return that varies little between seeds under balanced and safety, no clear effect of its learning rate
+and clip range in the tested ranges, and a speed that adapts sensibly to unseen densities, higher at low density (at the
+price of 1--6\% crashes) and lower at high density (5--9\% crashes, against 2\% for \emph{slower}). Its weakness is that
+it stops at a cautious policy: 21.1--22.3\,m/s under every main preset, neither target level within the budget, and for
+the default and efficiency presets a model trained with another reward scores higher under that preset than the model
+trained with it. Where the reward is indifferent, undesirable behavior is not corrected (lane weaving under efficiency),
+and only a reward that makes speed pay off earlier (the supplementary \code{speed} preset) moved it out of slow driving.
+
+\paragraph{Interpretation.}
+The two outcomes are consistent with the differences in data reuse and exploration described in \cref{sec:vb-vs-pb},
+although our experiments do not isolate the mechanism. Both algorithms start with fast driving and frequent crashes.
+\ddqn{} keeps the last 50,000 transitions in its replay buffer and reuses them many times, is fast from the first
+validation point on, and then learns which situations lead to a crash. \ppo{} discards each rollout after its update,
+and within about 10,000 steps its policy has slowed down to about 21\,m/s; from there faster driving pays off only after
+overtaking has been learned (\cref{sec:res-reward}), so it converges to a stable but poor policy, as reported for \ppo{}
+in a lane-change study~\cite{sun2024lanechange}. The reward check is consistent with both outcomes, given the survival
+of each policy, which is known only after training: \ddqn{} survives often enough at high speed for speed to pay off,
+whereas \ppo{} settles in slow driving before it has learned to overtake safely. Applied to the survival of \ddqn{} at
+high density, the same argument gives a mixed result: the safety models would score more by braking, but under
+efficiency fast driving still pays off although 60\% of the episodes end in a crash, so this reward does not favor
+braking there (\cref{sec:res-density}). It does not favor the fastest driving either: scored with the efficiency reward
+at high density, the slower safety models reach nominally more than the efficiency models (9.4 [7.7, 11.0] against 6.2
+[3.3, 9.1]).
 
 \subsection{Limitations}
-\todo{Few seeds; single environment; training on different machines; 300k-step budget; simulator realism.}
+\begin{itemize}
+  \item \textbf{Few seeds.} Five training seeds per main configuration and three per sensitivity setting give wide
+        Student-$t$ intervals; several differences discussed in \cref{sec:results} lie within them and are not
+        interpreted. Each model is tested on 100 episodes.
+  \item \textbf{One environment, one training density.} All models were trained on \env{highway-fast-v0} with three
+        lanes, 20 other vehicles and medium density; generalization was tested only on density, episode length and
+        simulation frequency. The poor transfer of \ddqn{} to other densities may be specific to training on a single
+        one.
+  \item \textbf{Algorithm and machine are confounded.} Each algorithm was trained on its own machine, so wall-clock
+        times, throughput and inference times are not comparable between the algorithms; only environment steps,
+        gradient updates and parameter counts are (\cref{sec:res-compute}).
+  \item \textbf{Fixed budget.} With 300,000 environment steps the \ddqn{} value estimates were still growing, and two
+        plateaus (one \ddqn{} and one \ppo{} seed) fall into the last 20\% of training. Whether \ppo{} would leave slow
+        driving with a larger budget, or \ddqn{} would lower its crash rate, is not known.
+  \item \textbf{Final checkpoint only.} Only the last checkpoint of each run is tested, although single \ddqn{} runs still
+        change strongly between late validation points (one from 20.0 to 29.4\,m/s within 24,000 steps).
+  \item \textbf{Limited tuning.} Hyper-parameters were tuned on one seed and the balanced reward only, with at most four
+        configurations per algorithm, and used unchanged for the other presets; for \ppo{} only the rollout length was
+        changed.
+  \item \textbf{Target levels.} The level \code{strong} was chosen after calibration runs in which only DQN reached it, and
+        both levels require driving faster than \emph{idle}. The steps to a target level therefore favor the value-based
+        agent; the returns and crash rates do not depend on them.
+  \item \textbf{Simulator realism.} The simulator uses simple vehicle dynamics, scripted traffic and five discrete
+        meta-actions at 1\,Hz; its realism is limited, and the 5\,Hz simulation of \env{highway-fast-v0} is coarser
+        than the default one (the \code{precise} condition shows no effect on our results). The metrics have their own
+        limits: \code{overtakes} counts vehicles passed rather than maneuvers, and the near-collision rate depends on
+        the threshold of 1.5\,s.
+\end{itemize}
 
 \subsection{Possible improvements}
-\todo{Prioritised replay / Rainbow, Lagrangian PPO, density curriculum, shielding.}
+\begin{itemize}
+  \item \textbf{Bounding the crash rate directly.} Both algorithms trade safety against speed only through the
+        collision weight of the reward, and \cref{sec:res-reward} shows how indirect this is. Constrained formulations
+        keep the expected cost, here the crash rate, below a bound with an adaptive penalty, as in the Lagrangian
+        version of \ppo{}~\cite{ray2019safexp}; for \ddqn{}, which has the higher crash rate, such a constraint would
+        have to be added to the value-based update. A safety shield that overrides dangerous
+        actions~\cite{alshiekh2018shielding} can be combined with either
+        algorithm and has been demonstrated with a DQN agent.
+  \item \textbf{Training on several densities.} A density curriculum~\cite{bouton2019merging}, or training on randomly
+        sampled or automatically selected scenarios, both of which generalized better across densities than a fixed set
+        in~\cite{abouelazm2025curriculum}, targets the main weakness of \ddqn{}, the poor transfer to sparse and dense
+        traffic.
+  \item \textbf{Stronger value-based variants.} Prioritized replay~\cite{schaul2016per}, the dueling
+        architecture~\cite{wang2016dueling} or their combination in Rainbow~\cite{hessel2018rainbow} could make better
+        use of the rare collision transitions in the replay buffer.
+  \item \textbf{Rewards that let speed pay off earlier.} For \ppo{}, the supplementary \code{speed} preset was the only
+        change that led to faster driving; rewards designed with the indifference point of \cref{sec:reward-check} in
+        mind are a direct way to move policy-based agents out of slow driving.
+  \item \textbf{More seeds, a larger budget and tuning per preset}, to narrow the intervals and to test whether the
+        results hold beyond 300,000 steps.
+\end{itemize}

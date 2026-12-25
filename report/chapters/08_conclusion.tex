@@ -1,3 +1,47 @@
 \section{Conclusion}\label{sec:conclusion}
 
-\todo{Main findings, answering the objectives stated in \cref{sec:introduction}.}
+This report compared a value-based and a policy-based deep reinforcement learning method, \ddqn{} and \ppo{}, both
+implemented from scratch, on the highway task of \env{HighwayEnv}. Both used the same network size, training budget
+(300,000 environment steps), seeds and held-out test episodes, and both were trained with four reward presets that weigh
+speed against safety differently.
+
+\paragraph{\ddqn{} vs.\ \ppo{}.}
+The two algorithms learn opposite driving styles from the same rewards. \ddqn{} drives fast (27.6--29.6\,m/s), overtakes
+and crashes in 6--15\% of the test episodes, far less than the scripted fast policies (71--99\%). All its runs reach
+both target levels, and measured by the return it is the more sample-efficient method under the default and efficiency
+presets, but not under safety. \ppo{} drives slowly (21.1--22.3\,m/s) and crashes in about 1\% of the episodes or less,
+but no run reaches either level. \ddqn{} scores the higher return under three of the four presets; under the safety
+preset the two are not distinguishable. A higher return does not always mean better driving: under the default reward
+\ddqn{} scores more than \ppo{} although it crashes in 15\% of the episodes and \ppo{} in almost none. Between seeds the
+crash rate of \ddqn{} varies from 2\% to 25\%, that of \ppo{} from 0\% to 6\%.
+
+\paragraph{Reward design.}
+The presets change the behavior less than intended, above all for \ppo{}: the default, balanced and safety presets give
+the same style of slow driving in the right lane, with default the slowest, and the efficiency preset adds only weaving
+between lanes, to which this reward is indifferent (13.8 lane changes per episode). The reward check offers a partial
+explanation: until a policy has learned to overtake, braking scores more than fast driving, clearly under default,
+balanced and safety but only slightly under efficiency. \ddqn{} learns to overtake safely enough for speed to pay off,
+under safety only just; \ppo{} settles in slow driving first. Making speed pay off earlier with the supplementary
+\code{speed} preset is the only change that made \ppo{} faster (24.9\,m/s), and it made crashes visible (6\%). The low
+crash rates of \ppo{} under the main presets therefore come from slow driving and not from the size of the collision
+penalty. For \ddqn{} the safety preset gives slower driving with fewer near collisions. On the training density five
+seeds do not establish a difference in crash rate between the presets, but at high density the safety models crash
+clearly less (29\%) than the default (56\%) and efficiency (60\%) models.
+
+\paragraph{Generalization and robustness.}
+\ppo{} adapts its speed to unseen traffic densities: it drives faster at low density, with 1--6\% crashes, and slows down
+at high density, with 5--9\% (2\% for always braking). \ddqn{} transfers worse: at high density it keeps driving fast
+and crashes in 29--60\% of the episodes, and at low density 8 of its 20 models fall back to near-constant braking. The
+finer 15\,Hz physics changes little for either algorithm. In 60\,s episodes \ppo{} still crashes in at most 3\% of the
+episodes, while the crash rate of \ddqn{} rises to 16--34\%, mostly because the episodes are twice as long. In the
+tested ranges \ddqn{} depends on its learning rate, while \ppo{} shows no clear sensitivity to its learning rate, its
+clip range or the choice between clipping and a KL penalty. \ppo{} is therefore the more robust algorithm with respect
+to traffic density. It also reacts less to the learning rate, partly because its slow policy has little return to lose;
+\ddqn{} keeps the higher mean return at every tested learning rate.
+
+\paragraph{Outlook.}
+On this task the choice between the two methods is a choice of failure mode: fast driving with a residual crash rate and
+poor transfer, or safe and robust but slow driving. In both cases the reward alone controlled the speed--safety trade-off
+poorly. The most promising next steps are methods that bound the crash rate directly instead of weighting it in the
+reward, combined with training on several densities for \ddqn{} and with rewards whose indifference point lets speed pay
+off earlier for \ppo{}.

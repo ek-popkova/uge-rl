@@ -48,7 +48,6 @@ from scripts.figlib.style import (
     REWARD_ORDER,
     TARGET_FILL,
     algo_label,
-    algo_linestyle,
     algo_marker,
     log,
     panel_letter,
@@ -161,6 +160,21 @@ def _shade_targets(ax, label: bool) -> None:
                     va="top", zorder=1)
 
 
+def _zoom_window(models: pd.DataFrame, stats: pd.DataFrame) -> tuple[tuple[float, float], tuple[float, float]]:
+    """x (mean speed) and y (crash rate) limits around the given models: every seed and every 95% interval with a 12%
+    margin, never narrower than 1 m/s x 0.05; the crash-rate window never starts above 0 by more than the margin."""
+    xs = np.concatenate([models["mean_speed"].to_numpy(float), stats["mean_speed_lo"].to_numpy(float),
+                         stats["mean_speed_hi"].to_numpy(float)])
+    lo_c, hi_c = clip_interval("crash_rate", stats["crash_rate_lo"].to_numpy(float),
+                               stats["crash_rate_hi"].to_numpy(float))
+    ys = np.concatenate([models["crash_rate"].to_numpy(float), lo_c, hi_c])
+    lo_x, hi_x = float(np.nanmin(xs)), float(np.nanmax(xs))
+    lo_y, hi_y = min(float(np.nanmin(ys)), 0.0), float(np.nanmax(ys))
+    span_x, span_y = max(hi_x - lo_x, 1.0), max(hi_y - lo_y, 0.05)
+    mid_x = (lo_x + hi_x) / 2
+    return (mid_x - 0.62 * span_x, mid_x + 0.62 * span_x), (lo_y - 0.12 * span_y, lo_y + 1.12 * span_y)
+
+
 def _baseline_rows(data: ResultsData, condition: str) -> list[tuple[str, pd.Series]]:
     out = []
     for policy in BASELINE_ORDER:
@@ -186,12 +200,18 @@ def fig_tradeoff(data: ResultsData, condition: str = "main") -> list[Figure]:
     _note_algorithms("F1", algos)
     baselines = _baseline_rows(data, condition)
 
-    fig, (ax_all, ax_zoom) = plt.subplots(1, 2, figsize=(FULL_WIDTH, 2.75), gridspec_kw={"wspace": 0.28})
+    # (a) overview of every policy; then one zoom per algorithm on its main-grid models (the four rewards of one
+    # algorithm differ by far less than the two algorithms, so a common zoom merges them into one cluster)
+    zoom_algos = [a for a in algos if ((stats["algorithm"] == a) & (stats["role"] == "main")).any()]
+    n_zoom = len(zoom_algos)
+    fig, axes = plt.subplots(1, 1 + n_zoom, figsize=(FULL_WIDTH, 2.55), squeeze=False,
+                             gridspec_kw={"wspace": 0.3, "width_ratios": [1.25] + [1.0] * n_zoom})
+    ax_all, zoom_axes = axes[0, 0], list(axes[0, 1:])
     model_x = pm["mean_speed"].to_numpy(float)
-    model_y = pm["crash_rate"].to_numpy(float)
     xs = np.concatenate([model_x, [b["mean_speed"] for _, b in baselines]])
-    for ax in (ax_all, ax_zoom):
-        _shade_targets(ax, label=ax is ax_all)
+    for ax in [ax_all] + zoom_axes:
+        zoomed = ax is not ax_all
+        _shade_targets(ax, label=not zoomed)
         for policy, b in baselines:
             color, marker = BASELINE_STYLE[policy]
             ax.plot(b["mean_speed"], b["crash_rate"], marker=marker, color=color, ms=6.5, ls="none", zorder=3)
@@ -203,33 +223,27 @@ def fig_tradeoff(data: ResultsData, condition: str = "main") -> list[Figure]:
             ax.plot(seeds["mean_speed"], seeds["crash_rate"], marker, color=color, ms=3, alpha=SEED_ALPHA, ls="none",
                     mfc="white" if supp else color, zorder=2)
             _dot_ci(ax, s["mean_speed"], s["crash_rate"], _ci_err(s, "mean_speed"), _ci_err(s, "crash_rate"),
-                    color, marker, supplementary=supp, size=6.5 if ax is ax_zoom else 5)
+                    color, marker, supplementary=supp, size=6.5 if zoomed else 5)
 
-    # (a) overview: every policy, full crash-rate range
     ax_all.set_xlim(math.floor(np.nanmin(xs)) - 0.5, math.ceil(np.nanmax(xs)) + 0.5)
     ax_all.set_ylim(-0.04, 1.04)
-    # (b) zoom on the trained models (seeds and intervals), never narrower than 1 m/s x 0.06
-    lo_x = np.nanmin(np.concatenate([model_x, stats["mean_speed_lo"].to_numpy(float)]))
-    hi_x = np.nanmax(np.concatenate([model_x, stats["mean_speed_hi"].to_numpy(float)]))
-    crash_lo, crash_hi = clip_interval("crash_rate", stats["crash_rate_lo"].to_numpy(float),
-                                       stats["crash_rate_hi"].to_numpy(float))
-    lo_y = np.nanmin(np.concatenate([model_y, crash_lo]))
-    hi_y = np.nanmax(np.concatenate([model_y, crash_hi]))
-    span_x, span_y = max(hi_x - lo_x, 1.0), max(hi_y - lo_y, 0.06)
-    zoom_x = ((lo_x + hi_x) / 2 - 0.62 * span_x, (lo_x + hi_x) / 2 + 0.62 * span_x)
-    zoom_y = ((lo_y + hi_y) / 2 - 0.62 * span_y, (lo_y + hi_y) / 2 + 0.62 * span_y)
-    ax_zoom.set_xlim(*zoom_x)
-    ax_zoom.set_ylim(*zoom_y)
-    ax_all.add_patch(Rectangle((zoom_x[0], zoom_y[0]), zoom_x[1] - zoom_x[0], zoom_y[1] - zoom_y[0], fill=False,
-                               ec="#555555", lw=0.8, ls=(0, (2, 1.5)), zorder=5))
-    ax_all.annotate("(b)", (zoom_x[1], zoom_y[1]), xytext=(2, 2), textcoords="offset points", fontsize=7,
-                    color=MUTED_TEXT, ha="left", va="bottom")
+    for k, (algo, ax) in enumerate(zip(zoom_algos, zoom_axes)):
+        letter = "bcdefg"[k]
+        zoom_x, zoom_y = _zoom_window(pm[(pm["algorithm"] == algo) & (pm["role"] == "main")],
+                                      stats[(stats["algorithm"] == algo) & (stats["role"] == "main")])
+        ax.set_xlim(*zoom_x)
+        ax.set_ylim(*zoom_y)
+        ax.set_title(f"{algo_label(algo)} (zoom)", fontsize=8.5, pad=4)
+        ax_all.add_patch(Rectangle((zoom_x[0], zoom_y[0]), zoom_x[1] - zoom_x[0], zoom_y[1] - zoom_y[0], fill=False,
+                                   ec="#555555", lw=0.8, ls=(0, (2, 1.5)), zorder=5))
+        ax_all.annotate(f"({letter})", (zoom_x[1], zoom_y[1]), xytext=(0, 2), textcoords="offset points",
+                        fontsize=7, color=MUTED_TEXT, ha="right", va="bottom", zorder=6)
+        panel_letter(ax, letter)
 
-    for ax in (ax_all, ax_zoom):
+    for ax in [ax_all] + zoom_axes:
         ax.set_xlabel("mean speed [m/s]")
     ax_all.set_ylabel("crash rate")
     panel_letter(ax_all, "a")
-    panel_letter(ax_zoom, "b")
 
     avoid_all = np.array([[b["mean_speed"], b["crash_rate"]] for _, b in baselines]
                          + list(zip(stats["mean_speed"], stats["crash_rate"])))
@@ -249,10 +263,12 @@ def fig_tradeoff(data: ResultsData, condition: str = "main") -> list[Figure]:
     handles.append(Patch(facecolor=TARGET_FILL, alpha=0.8, label="target levels"))
     top_legend(fig, handles, ncol=min(len(handles), 5))
 
-    n_models = len(pm)
+    zooms = "; ".join(f"({'bcdefg'[k]}) zoom on the {algo_label(a)} main-grid models"
+                      for k, a in enumerate(zoom_algos))
     caption = (f"Speed--safety trade-off on the test condition \\code{{{condition}}} "
-               f"({int(pm['n_episodes'].iloc[0])} test episodes per model). (a) all policies; (b) zoom on the "
-               f"{n_models} trained models. Colour = training reward, marker = algorithm; small points are single "
+               f"({int(pm['n_episodes'].iloc[0])} test episodes per model). (a) all policies, dashed boxes: the "
+               f"zoomed windows; {zooms} (axis ranges differ between the panels). Colour = training reward, marker = "
+               "algorithm; small points are single "
                "training seeds, large points the mean over seeds with 95\\% Student-$t$ intervals in both directions; "
                "open markers are the supplementary \\code{speed} preset. Grey markers are the scripted baselines. "
                "Shaded: regions of the pre-registered target levels (crash rate and mean speed bounds; the targets "
@@ -277,13 +293,23 @@ def _val_baseline_rows(data: ResultsData) -> list[tuple[str, pd.Series]]:
     return [(p, b) for p in BASELINE_ORDER if (b := data.val_baseline(p)) is not None]
 
 
-def _baseline_lines(ax, rows: list[tuple[str, pd.Series]], metric: str) -> None:
-    """Scripted baselines as dashed horizontal lines, labelled at the right edge (labels spread apart)."""
-    rows = [(p, b[metric]) for p, b in rows if finite(b.get(metric))]
+def _baseline_lines(ax, rows: list[tuple[str, pd.Series]], metric: str, labels: bool = True,
+                    in_view_only: bool = False) -> None:
+    """Scripted baselines as dashed horizontal lines, labelled at the right edge (labels spread apart). With
+    ``in_view_only`` only the baselines inside the current y range are drawn and the range is kept (a panel scaled to
+    its own data is not stretched to a far-away baseline)."""
+    rows = [(p, float(b[metric])) for p, b in rows if finite(b.get(metric))]
+    lo, hi = ax.get_ylim()
+    if in_view_only:
+        rows = [(p, v) for p, v in rows if lo <= v <= hi]
     if not rows:
         return
     for policy, value in rows:
         ax.axhline(value, color=BASELINE_STYLE[policy][0], lw=0.8, ls=(0, (3, 2)), zorder=1)
+    if in_view_only:
+        ax.set_ylim(lo, hi)
+    if not labels:
+        return
     lo, hi = ax.get_ylim()
     ys = spread_1d([v for _, v in rows], 0.075 * (hi - lo))
     for (policy, _), y in zip(rows, ys):
@@ -291,31 +317,44 @@ def _baseline_lines(ax, rows: list[tuple[str, pd.Series]], metric: str) -> None:
                 ha="left")
 
 
+SHARED_CURVE_AXES = {"crash_rate", "lane_changes"}  # F2 rows with one y axis for both algorithms (same scale anyway)
+
+
 def fig_learning_curves(data: ResultsData) -> list[Figure]:
-    """Validation curves of the main grid: mean and 95% interval over seeds per validation point."""
+    """Validation curves of the main grid: mean and 95% interval over seeds per validation point. One row per metric,
+    one column per algorithm (four reward curves per panel: with both algorithms in one panel their bands cover each
+    other). Crash rate and lane changes share the y axis across columns; return and speed are scaled per column."""
     algos = data.algorithms("main")
     series = [(a, r) for a in algos for r in _sorted_rewards(data.rewards(a)) if data.val_logs(a, r)]
     if not series:
         log.info("F2: no validation logs of the main grid, skipped")
         return []
     _note_algorithms("F2", algos)
+    algos = [a for a in algos if any(sa == a for sa, _ in series)]
     baselines = _val_baseline_rows(data)
     reference = dict(baselines).get(GAIN_REFERENCE)
     if reference is None:
         log.info("F2: no %s baseline on the validation seeds, skipped", GAIN_REFERENCE)
         return []
-    fig, axes = plt.subplots(2, 2, figsize=(FULL_WIDTH, 4.1), sharex=True, gridspec_kw={"hspace": 0.18, "wspace": 0.46})
-    axes = axes.ravel()
+    n_rows, n_cols = len(CURVE_PANELS), len(algos)
+    fig, axes = plt.subplots(n_rows, n_cols, figsize=(FULL_WIDTH, 1.62 * n_rows + 0.3), sharex=True, squeeze=False,
+                             gridspec_kw={"hspace": 0.3, "wspace": 0.5})
+    for i, (metric, _) in enumerate(CURVE_PANELS):
+        if metric in SHARED_CURVE_AXES:
+            for ax in axes[i, 1:]:
+                ax.sharey(axes[i, 0])
     n_seeds, plateau_seen = set(), False
     for algo, reward in series:
-        color, ls = reward_color(reward), algo_linestyle(algo)
-        for ax, (metric, _) in zip(axes, CURVE_PANELS):
+        j = algos.index(algo)
+        color = reward_color(reward)
+        for i, (metric, _) in enumerate(CURVE_PANELS):
+            ax = axes[i, j]
             c = data.curve(algo, reward, metric)
-            # (a): gain over the reference baseline under the SAME preset and the same (validation) seeds
+            # row 1: gain over the reference baseline under the SAME preset and the same (validation) seeds
             shift = float(reference[return_column(reward)]) if metric == "return_own" else 0.0
             x = c["env_step_mean"].to_numpy(float) / 1e3
             y = c["mean"].to_numpy(float) - shift
-            ax.plot(x, y, color=color, ls=ls, lw=1.3, zorder=3)
+            ax.plot(x, y, color=color, lw=1.3, zorder=3)
             _band(ax, x, c, metric, color, shift)
             n_seeds.add(int(c["n_seeds"].max()))
             if metric == "return_own":
@@ -325,37 +364,50 @@ def fig_learning_curves(data: ResultsData) -> list[Figure]:
                     ax.plot(xp, np.interp(xp, x, y), marker="v", color=color, mec="white", mew=0.6, ms=6.5,
                             ls="none", zorder=5)
                     plateau_seen = True
-    for i, (ax, (metric, label)) in enumerate(zip(axes, CURVE_PANELS)):
-        ax.set_ylabel(label)
-        panel_letter(ax, "abcd"[i])
-        if metric == "crash_rate":
-            ax.set_ylim(-0.03, 1.03)
-        if metric in ("mean_speed", "crash_rate"):
-            _baseline_lines(ax, baselines, metric)
-        if metric == "return_own":
-            ax.axhline(0.0, color=BASELINE_STYLE[GAIN_REFERENCE][0], lw=0.8, ls=(0, (3, 2)), zorder=1)
-            ax.text(1.01, 0.0, GAIN_REFERENCE, transform=ax.get_yaxis_transform(), fontsize=6.8, color=MUTED_TEXT,
-                    va="center", ha="left")
-    for ax in axes[2:]:
+    letters = iter("abcdefghijklmnop")
+    for i, (metric, label) in enumerate(CURVE_PANELS):
+        for j, algo in enumerate(algos):
+            ax = axes[i, j]
+            panel_letter(ax, next(letters))
+            if i == 0:
+                ax.set_title(algo_label(algo), fontsize=9, pad=8)
+            if j == 0 or metric not in SHARED_CURVE_AXES:
+                ax.set_ylabel(label)
+            if metric in SHARED_CURVE_AXES and j > 0:
+                ax.tick_params(labelleft=False)
+            if metric == "crash_rate":
+                ax.set_ylim(-0.03, 1.03)
+            if metric == "mean_speed":  # scaled per algorithm: only the baselines inside the range of its curves
+                _baseline_lines(ax, baselines, metric, in_view_only=True)
+            elif metric == "crash_rate":
+                _baseline_lines(ax, baselines, metric, labels=j == n_cols - 1)
+            elif metric == "return_own":
+                ax.axhline(0.0, color=BASELINE_STYLE[GAIN_REFERENCE][0], lw=0.8, ls=(0, (3, 2)), zorder=1)
+                ax.text(1.01, 0.0, GAIN_REFERENCE, transform=ax.get_yaxis_transform(), fontsize=6.8,
+                        color=MUTED_TEXT, va="center", ha="left")
+    for ax in axes[-1]:
         ax.set_xlabel(STEP_LABEL)
-    axes[0].set_xlim(left=0)
+    axes[0, 0].set_xlim(left=0)
 
     handles = [Line2D([], [], color=reward_color(r), lw=2, label=r) for r in _sorted_rewards({r for _, r in series})]
-    if len(algos) > 1:
-        handles += [Line2D([], [], color="#333333", ls=algo_linestyle(a), lw=1.3, label=algo_label(a)) for a in algos]
     if plateau_seen:
         handles.append(Line2D([], [], marker="v", color="#333333", ls="none", ms=6, label="plateau (mean over seeds)"))
     handles.append(Line2D([], [], color="#7f7f7f", lw=0.8, ls=(0, (3, 2)), label="baseline"))
-    top_legend(fig, handles)
+    top_legend(fig, handles, gap_in=0.42)
     n_val = int(reference["n_episodes"])
-    caption = (f"Learning curves of the main grid; curves and baselines are on the validation seeds ({n_val} episodes "
-               "per point, every 12{,}000 env steps). Mean over "
-               f"{', '.join(str(n) for n in sorted(n_seeds))} training seeds with 95\\% Student-$t$ band. (a) return "
-               f"gain over the \\code{{{GAIN_REFERENCE}}} baseline: the return under the reward the model was trained "
-               f"with minus the return of \\code{{{GAIN_REFERENCE}}} under the same reward on the same seeds, so all "
-               "presets share one scale (0 = as good as always braking); (b) mean speed; (c) crash rate; (d) lane "
-               "changes per episode. Triangles: mean step of the pre-registered plateau of the return "
-               "(\\code{steps\\_to\\_plateau}). Dashed grey lines: scripted baselines. " + CLIP_NOTE)
+    cols = " and ".join(f"{algo_label(a)} ({'left' if k == 0 else 'right'})" for k, a in enumerate(algos)) \
+        if n_cols == 2 else ", ".join(algo_label(a) for a in algos)
+    rows_txt = "; ".join(f"row {k + 1}: {name}" for k, name in enumerate([
+        f"return gain over the \\code{{{GAIN_REFERENCE}}} baseline (the return under the reward the model was trained "
+        f"with minus the return of \\code{{{GAIN_REFERENCE}}} under the same reward on the same seeds, so all presets "
+        "share one scale; 0 = as good as always braking)", "mean speed", "crash rate", "lane changes per episode"]))
+    caption = (f"Learning curves of the main grid, {cols}; curves and baselines are on the validation seeds ({n_val} "
+               "episodes per point, every 12{,}000 env steps). Mean over "
+               f"{', '.join(str(n) for n in sorted(n_seeds))} training seeds with 95\\% Student-$t$ band. {rows_txt}. "
+               "Crash rate and lane changes share the y axis across the columns; return and speed are scaled per "
+               "column. Triangles: mean step of the pre-registered plateau of the return (\\code{steps\\_to\\_plateau}). "
+               "Dashed grey lines: scripted baselines (in the speed row only those inside the range of the curves). "
+               + CLIP_NOTE)
     return [Figure("f2_learning_curves", fig, caption)]
 
 
@@ -441,79 +493,64 @@ def fig_density(data: ResultsData) -> list[Figure]:
     stats = seed_stats(pm)
     algos = [a for a in ALGORITHMS if a in set(stats["algorithm"])]
     _note_algorithms("F4", algos)
-    series = [(a, r) for a in algos for r in _sorted_rewards(stats.loc[stats["algorithm"] == a, "train_reward"])]
-    offsets = np.linspace(-0.24, 0.24, len(series)) if len(series) > 1 else np.zeros(1)
     xpos = {c: i for i, c in enumerate(DENSITY_CONDITIONS)}
-    fig, axes = plt.subplots(1, 2, figsize=(FULL_WIDTH, 2.6), gridspec_kw={"wspace": 0.42})
-    for ax, metric, label in ((axes[0], "mean_speed", "mean speed [m/s]"), (axes[1], "crash_rate", "crash rate")):
-        for (algo, reward), off in zip(series, offsets):
-            s = stats[(stats["algorithm"] == algo) & (stats["train_reward"] == reward)]
-            s = s.set_index("condition").reindex([c for c in DENSITY_CONDITIONS if c in set(s["condition"])])
-            x = np.array([xpos[c] for c in s.index]) + off
-            color = reward_color(reward)
-            ax.plot(x, s[metric], color=color, lw=0.7, ls=algo_linestyle(algo), alpha=0.6, zorder=2)
-            for xi, (_, row) in zip(x, s.iterrows()):
-                _dot_ci(ax, xi, row[metric], None, _ci_err(row, metric), color, algo_marker(algo), size=4.5, zorder=4)
-        zoom = metric == "crash_rate"
-        if zoom:  # (b): the range of the trained models (about [0, 0.2]); baselines above it become off-scale markers
-            _, his = clip_interval(metric, 0.0, stats[f"{metric}_hi"].to_numpy(float))
-            top = max(CRASH_ZOOM_TOP, 1.1 * float(np.nanmax(np.concatenate([his, stats[metric].to_numpy(float)]))))
-            ax.set_ylim(-0.02 * top, top)
-        ends = []
-        for policy, _ in _baseline_rows(data, "main"):
-            vals = [data.baseline(policy, c) for c in DENSITY_CONDITIONS]
-            dx = BASELINE_DODGE[policy] if zoom else 0.0
-            xs = [xpos[c] + dx for c, v in zip(DENSITY_CONDITIONS, vals) if v is not None]
-            yv = [float(v[metric]) for v in vals if v is not None]
-            color, marker = BASELINE_STYLE[policy]
-            ax.plot(xs, yv, color=color, lw=0.7, ls=(0, (3, 2)), zorder=1)
-            for xi, yi in zip(xs, yv):
-                if zoom and yi > top:
-                    _off_scale(ax, xi, yi, top, color, marker)
-                else:
-                    ax.plot(xi, yi, marker=marker, color=color, ms=4, ls="none", zorder=1)
-            if not zoom or yv[-1] <= top:
+    metrics = (("mean_speed", "mean speed [m/s]"), ("crash_rate", "crash rate"))
+    # one row per metric, one column per algorithm; the y axis is shared within a row, so the columns compare directly
+    fig, axes = plt.subplots(len(metrics), len(algos), figsize=(FULL_WIDTH, 4.3), squeeze=False, sharex=True,
+                             sharey="row", gridspec_kw={"hspace": 0.16, "wspace": 0.1})
+    baselines = _baseline_rows(data, "main")
+    letters = iter("abcdefgh")
+    for i, (metric, label) in enumerate(metrics):
+        for j, algo in enumerate(algos):
+            ax = axes[i, j]
+            rewards = _sorted_rewards(stats.loc[stats["algorithm"] == algo, "train_reward"])
+            offsets = np.linspace(-0.15, 0.15, len(rewards)) if len(rewards) > 1 else np.zeros(1)
+            for reward, off in zip(rewards, offsets):
+                s = stats[(stats["algorithm"] == algo) & (stats["train_reward"] == reward)]
+                s = s.set_index("condition").reindex([c for c in DENSITY_CONDITIONS if c in set(s["condition"])])
+                x = np.array([xpos[c] for c in s.index]) + off
+                color = reward_color(reward)
+                ax.plot(x, s[metric], color=color, lw=0.9, alpha=0.7, zorder=2)
+                for xi, (_, row) in zip(x, s.iterrows()):
+                    _dot_ci(ax, xi, row[metric], None, _ci_err(row, metric), color, algo_marker(algo), size=5,
+                            zorder=4)
+            ends = []
+            for policy, _ in baselines:
+                vals = [data.baseline(policy, c) for c in DENSITY_CONDITIONS]
+                xs = [xpos[c] for c, v in zip(DENSITY_CONDITIONS, vals) if v is not None]
+                yv = [float(v[metric]) for v in vals if v is not None]
+                color, marker = BASELINE_STYLE[policy]
+                ax.plot(xs, yv, color=color, lw=0.7, ls=(0, (3, 2)), marker=marker, ms=3.5, alpha=0.55, zorder=1)
                 ends.append((policy, yv[-1]))
-        ax.set_xticks(range(len(DENSITY_CONDITIONS)), [CONDITION_LABELS[c] for c in DENSITY_CONDITIONS])
-        ax.set_xlim(-0.5, len(DENSITY_CONDITIONS) - 0.5)
-        ax.set_ylabel(label)
-        ax.set_xlabel("traffic density (test)")
-        ax.grid(axis="x", visible=False)
-        lo, hi = ax.get_ylim()
-        for (policy, _), yy in zip(ends, spread_1d([v for _, v in ends], 0.07 * (hi - lo))):
-            ax.text(1.01, yy, policy, transform=ax.get_yaxis_transform(), fontsize=6.8, color=MUTED_TEXT, va="center")
-    panel_letter(axes[0], "a")
-    panel_letter(axes[1], "b")
-    handles = [Line2D([], [], color=reward_color(r), marker="o", lw=0.8, ms=4, label=r)
-               for r in _sorted_rewards({r for _, r in series})]
-    if len(algos) > 1:
-        handles += [Line2D([], [], color="#333333", ls=algo_linestyle(a), marker=algo_marker(a), ms=4, lw=0.8,
-                           label=algo_label(a)) for a in algos]
+            if metric == "crash_rate":
+                ax.set_ylim(-0.03, 1.03)
+            ax.set_xticks(range(len(DENSITY_CONDITIONS)), [CONDITION_LABELS[c] for c in DENSITY_CONDITIONS])
+            ax.set_xlim(-0.5, len(DENSITY_CONDITIONS) - 0.5)
+            ax.grid(axis="x", visible=False)
+            if i == 0:
+                ax.set_title(algo_label(algo), fontsize=9, pad=8)
+            if j == 0:
+                ax.set_ylabel(label)
+            if i == len(metrics) - 1:
+                ax.set_xlabel("traffic density (test)")
+            panel_letter(ax, next(letters))
+            if j == len(algos) - 1:  # baseline names once per row, at the right edge
+                lo, hi = ax.get_ylim()
+                for (policy, _), yy in zip(ends, spread_1d([v for _, v in ends], 0.07 * (hi - lo))):
+                    ax.text(1.01, yy, policy, transform=ax.get_yaxis_transform(), fontsize=6.8, color=MUTED_TEXT,
+                            va="center")
+    handles = [Line2D([], [], color=reward_color(r), marker="o", lw=0.9, ms=4, label=r)
+               for r in _sorted_rewards(stats["train_reward"])]
     handles += [Line2D([], [], color=BASELINE_STYLE[p][0], marker=BASELINE_STYLE[p][1], lw=0.7, ls=(0, (3, 2)), ms=4,
-                       label=p) for p, _ in _baseline_rows(data, "main")]
-    top_legend(fig, handles, gap_in=0.36)
+                       alpha=0.55, label=p) for p, _ in baselines]
+    top_legend(fig, handles, gap_in=0.4)
     n = int(stats["mean_speed_n"].max())
-    caption = ("Generalisation to unseen traffic densities: (a) mean speed and (b) crash rate of the main-grid models "
-               f"(trained on the medium density) on the low, medium and high density test conditions; mean over {n} "
-               "training seeds with 95\\% Student-$t$ intervals. Grey dashed lines: scripted baselines (100 test "
-               "episodes each). In (b) the axis shows the range of the trained models; baselines above it are drawn "
-               "as arrows at the top edge with their crash rate printed. " + CLIP_NOTE)
+    cols = (f" ({algo_label(algos[0])} left, {algo_label(algos[1])} right)" if len(algos) == 2 else "")
+    caption = ("Generalisation to unseen traffic densities: mean speed (top) and crash rate (bottom) of the main-grid "
+               f"models{cols}, trained on the medium density and tested on the low, medium and high density "
+               f"conditions; mean over {n} training seeds with 95\\% Student-$t$ intervals, the y axis shared within "
+               "a row. Grey dashed lines: scripted baselines (100 test episodes each). " + CLIP_NOTE)
     return [Figure("f4_density", fig, caption)]
-
-
-CRASH_ZOOM_TOP = 0.2  # F4(b): minimum upper limit of the crash-rate axis
-BASELINE_DODGE = {"random": -0.33, "idle": 0.0, "slower": 0.16, "faster": 0.33}  # F4(b): x offsets of the baselines
-
-
-def _off_scale(ax, x: float, value: float, top: float, color: str, marker: str) -> None:
-    """A value above the axis: its marker just below the top edge, an arrow to the edge, the value above it."""
-    span = top - ax.get_ylim()[0]
-    y = top - 0.13 * span
-    ax.plot(x, y, marker=marker, color=color, ms=3.6, ls="none", zorder=5, clip_on=False)
-    ax.annotate("", xy=(x, top), xytext=(x, y + 0.03 * span), arrowprops={"arrowstyle": "-|>", "color": color,
-                "lw": 0.8, "mutation_scale": 6}, annotation_clip=False, zorder=5)
-    ax.annotate(f"{value:.2f}", (x, top), xytext=(0, 1.5), textcoords="offset points", ha="center", va="bottom",
-                fontsize=5.8, color=MUTED_TEXT, annotation_clip=False)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -524,12 +561,20 @@ PARAM_LABELS = {"lr": r"learning rate $\alpha$", "clip_range": r"clip range $\ep
 SENS_METRICS = [(f"return_{SENSITIVITY_REWARD}", f"return ({SENSITIVITY_REWARD})"), ("mean_speed", "mean speed [m/s]")]
 
 
+def _compact(value: float) -> str:
+    """Short tick text: ``1.7e-4`` instead of ``0.000167`` (three such values in one narrow panel overlap)."""
+    if value == 0 or 1e-2 <= abs(value) < 1e4:
+        return f"{value:.3g}"
+    mantissa, exponent = f"{value:.1e}".split("e")
+    return f"{mantissa.rstrip('0').rstrip('.')}e{int(exponent)}".replace("-", "−")  # real minus sign
+
+
 def _grid_tick(mode: str, grid_value: float, value: float) -> str:
     if mode == "factor":
         if math.isclose(grid_value, 1.0):
-            return f"{value:.3g}\n(base)"
+            return f"{_compact(value)}\n(base)"
         frac = "1/3" if math.isclose(grid_value, 1 / 3) else f"{grid_value:g}"
-        return f"{value:.3g}\n($\\times${frac})"
+        return f"{_compact(value)}\n($\\times${frac})"
     if math.isclose(grid_value, 0.0, abs_tol=1e-12):
         return f"{value:g}\n(base)"
     return f"{value:g}\n(${grid_value:+g}$)"  # mathtext: a real minus sign
@@ -753,8 +798,9 @@ def _clipped_interval_row(ax, s: pd.Series, metric: str, y: float, color: str, m
                         arrowprops={"arrowstyle": "-|>", "color": color, "lw": 1.1, "mutation_scale": 7})
     ax.plot(min(max(m, a), b), y, marker=marker, color=color, mfc="white", mew=1.2, ms=5.5, ls="none", zorder=4,
             clip_on=False)
-    ax.annotate(f"{_fmt_signed(m)} [{_fmt_signed(lo)}, {_fmt_signed(hi)}]", ((a + b) / 2, y), xytext=(0, 3.5),
-                textcoords="offset points", ha="center", va="bottom", fontsize=6.3, color=MUTED_TEXT, zorder=5)
+    # right-aligned before the arrow head: the centre of the row above can hold a marker (A2C standard in F6)
+    ax.annotate(f"{_fmt_signed(m)} [{_fmt_signed(lo)}, {_fmt_signed(hi)}]", (b - 0.08 * span, y), xytext=(0, 2.5),
+                textcoords="offset points", ha="right", va="bottom", fontsize=6.3, color=MUTED_TEXT, zorder=5)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -763,7 +809,7 @@ def _clipped_interval_row(ax, s: pd.Series, metric: str, y: float, color: str, m
 DIAGNOSTICS = {
     "ppo": [("entropy", "policy entropy [nats]"), ("kl_after_update", r"KL$(\pi_{\mathrm{old}}\,\|\,\pi_{\mathrm{new}})$"),
             ("clip_fraction", "clip fraction"), ("explained_variance", "explained variance")],
-    "ddqn": [("td_loss", "TD loss (Huber)"), ("q_mean", r"mean $Q(s,a)$"), ("epsilon", r"$\varepsilon$"),
+    "ddqn": [("td_loss", "mean squared TD error"), ("q_mean", r"mean $Q(s,a)$"), ("epsilon", r"$\varepsilon$"),
              ("grad_norm", "gradient norm")],
 }
 DIAG_BIN = 6_000  # env steps per bin: 3 PPO rollouts, 60 DDQN log rows; same x resolution for both algorithms
@@ -804,7 +850,8 @@ def fig_diagnostics(data: ResultsData) -> list[Figure]:
                     continue
                 x = c["env_step_mean"].to_numpy(float) / 1e3
                 color = reward_color(reward)
-                ax.plot(x, c["mean"], color=color, ls=algo_linestyle(algo), lw=1.1, zorder=3)
+                # one algorithm per figure, so the line style carries no information: solid, like the legend
+                ax.plot(x, c["mean"], color=color, ls="-", lw=1.1, zorder=3)
                 _band(ax, x, c, metric, color)
                 n_seeds.add(int(c["n_seeds"].max()))
         for i, (ax, (metric, label)) in enumerate(zip(axes, panels)):

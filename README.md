@@ -19,7 +19,7 @@ conditions, so all shared code lives in the `common/` package.
 ├── docs/         # config_decisions.md, evaluation_protocol.md, performance_analysis.md
 ├── notebooks/    # analysis notebooks
 ├── report/       # LaTeX report (see report/README.md)
-└── results/      # local outputs (ignored by git)
+└── results/      # outputs; git tracks only the logs and test CSVs behind the report figures
 ```
 
 `common/` in groups:
@@ -127,11 +127,14 @@ Both algorithms are implemented and tuned (`ddqn/README.md`, `ppo/README.md`). A
 automatically and identically for both algorithms, with `env_step` (environment transitions, summed over vector envs)
 as the x-axis.
 
+The repository tracks the logs of our runs, and a run directory that holds results is refused. To retrain in a fresh clone, first
+move them aside: `mv results results_published`.
+
 ```bash
-python -m ddqn.train --reward balanced --seed 0
-python -m ppo.train  --reward balanced --seed 0 --workers 4
-python -m ppo.train  --reward balanced --seed 0 --set clip_range=0.1      # sensitivity run (variant clip_range=0.1)
-python -m ddqn.train --reward balanced --seed 0 --resume                   # continue from <run dir>/resume.pt
+python -m ddqn.train --reward balanced --seed 0 --force
+python -m ppo.train  --reward balanced --seed 0 --workers 4 --force
+python -m ppo.train  --reward balanced --seed 0 --set clip_range=0.1 --force  # sensitivity run (variant clip_range=0.1)
+python -m ddqn.train --reward balanced --seed 0 --resume --force           # continue from <run dir>/resume.pt
 ```
 
 | Option | Meaning |
@@ -224,7 +227,7 @@ python -m scripts.record_video --algo ppo --checkpoint results/runs/ppo/balanced
     --from-eval-csv results/eval/ppo/balanced/main/seed0/main.csv --outcome crashed --n 3     # or --seeds 10003 10017
 ```
 
-Loading a trained agent: `load_agent` in `scripts/record_video.py` (PPO implemented, DDQN a TODO); the scripted
+Loading a trained agent: `load_agent` in `scripts/record_video.py` (both algorithms implemented); the scripted
 baselines (`--algo idle`, ...) can be used to try the pipeline.
 
 Test evaluation of all trained models (`TEST_SEEDS`, deterministic, `results/eval/<algo>/<reward>/<variant>/seed<s>/<condition>.csv`
@@ -239,13 +242,19 @@ python -m scripts.evaluate_runs --algo ppo --variant main --seed 0 --conditions 
 
 ## Report
 
-The LaTeX report lives in `report/`. Build it with `reportuild.ps1` (Windows) or `report/build.sh`;
+Figures and tables of the report from `results/` (`--no-video` skips the frame figures, which need the checkpoints):
+
+```bash
+python -m scripts.make_figures --no-video
+```
+
+The LaTeX report lives in `report/`. Build it with `report/build.ps1` (Windows) or `report/build.sh`;
 see [report/README.md](report/README.md).
 
 ## Team
 
-- NAME_1: Double DQN (implemented, tuned and trained on machine 1)
-- NAME_2: PPO (implemented, tuned and trained on machine 2)
+- Achraf Içame: Double DQN (implemented, tuned and trained on machine 1)
+- Ekaterina Popkova: PPO (implemented, tuned and trained on machine 2)
 
 Work split: the shared code (`common/`, protocol, tests) is common; the runs are split BY ALGORITHM, not by training seed. All DDQN
 runs (main grid, tuning, sensitivity) are trained on one machine and all PPO runs on the other; each owner chooses their own
