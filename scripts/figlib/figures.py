@@ -607,7 +607,8 @@ def _sensitivity_row(points, columns, metric: str, ylabel: str):
         ax.set_xticks(range(len(pts)), [_grid_tick(p["mode"], p["grid_value"], p["value"]) for p in pts])
         ax.set_xlim(-0.5, len(pts) - 0.5)
         ax.grid(axis="x", visible=False)
-        ax.set_xlabel(f"{algo_label(algo)}: {PARAM_LABELS.get(param, param)}")
+        # Two lines: with four panels in one row, "Double DQN: <parameter>" on one line overlaps the next panel's label
+        ax.set_xlabel(f"{algo_label(algo)}:\n{PARAM_LABELS.get(param, param)}")
         if j == 0:
             ax.set_ylabel(ylabel)
         panel_letter(ax, "abcdefgh"[j])
