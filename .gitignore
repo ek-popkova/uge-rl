@@ -40,3 +40,24 @@ videos/
 
 # TensorBoard event files
 events.out.tfevents.*
+
+# Exception: the inputs of scripts/make_figures.py are tracked, so both machines (PPO and DDQN) build the report figures
+# from one tree after `git pull`. Only these small files; checkpoints (*.pt), train_log.csv, videos and every other output
+# stay ignored. This block must stay LAST: it overrides `results/*` and `runs/` above.
+!results/runs/
+!results/eval/
+!results/_analysis/
+results/runs/**
+!results/runs/**/
+!results/runs/**/val_log.csv
+!results/runs/**/update_log.csv
+!results/runs/**/run_meta.json
+results/eval/**
+!results/eval/**/
+results/eval/baselines/_tasks/
+!results/eval/ddqn/**/*.csv
+!results/eval/ppo/**/*.csv
+!results/eval/baselines/*.csv
+results/_analysis/**
+!results/_analysis/baselines_val/
+!results/_analysis/baselines_val/main.csv

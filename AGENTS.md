@@ -11,7 +11,11 @@ See `README.md` for layout and setup.
   from the lock. Run `python scripts/check_env.py` before the first training run on a machine (non-zero exit = version mismatch;
   do not train until it passes). Library versions are part of the comparison: never upgrade a package on one machine only.
 - `common/config.py` holds team-agreed placeholders. Do not change its values unless asked.
-- Experiment outputs go to `results/` (git-ignored); do not commit results.
+- Experiment outputs go to `results/` (git-ignored); do not commit results. Exception (team decision, so both machines build
+  the report figures from one tree): the inputs of `scripts/make_figures.py` are tracked through the last block of
+  `.gitignore`: per run `val_log.csv`, `update_log.csv`, `run_meta.json`; the test CSVs under `results/eval/{ppo,ddqn}/`
+  and `results/eval/baselines/*.csv`; `results/_analysis/baselines_val/main.csv`. Never commit checkpoints, `train_log.csv`,
+  videos or any other output; commit these files only for finished runs.
 - SB3 calibration runs (`scripts/calibration/`, report `docs/calibration.md`) are calibration only: run seeds `CALIBRATION_SEEDS = [99, 98]` (98 is reserved for them), outputs in `results/calibration/`, evaluated on `VAL_SEEDS` only; never part of the DDQN vs PPO comparison.
 - A new metric, log column or algorithm component gets a test on a hand-built case in the same change (see "Tests: why they exist and when to run them").
 

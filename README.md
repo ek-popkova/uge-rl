@@ -93,7 +93,7 @@ to run them".
 
 ## Reproducing the pilot
 
-`results/` is git-ignored, so the reward pilot data is regenerated from scratch (about 2 minutes with 8 workers; only
+`results/` is git-ignored (except the figure inputs listed at the end of `.gitignore`), so the reward pilot data is regenerated from scratch (about 2 minutes with 8 workers; only
 scripted baseline policies are simulated, no agent is trained). Run from the repository root:
 
 ```bash
