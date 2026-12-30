@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
-from typing import Callable, Optional, Sequence
+from typing import Any, Callable, Optional, Sequence
 
 from common.agent_base import Agent
 from common.baselines import BASELINE_NAMES, make_baseline
@@ -82,8 +82,13 @@ def resolve_seeds(args: argparse.Namespace) -> list[int]:
     return [int(s) for s in TEST_SEEDS[: args.episodes]]
 
 
-def record(agent: Agent, name: str, condition: str, reward: str, seeds: Sequence[int], out_dir: str) -> list[Path]:
-    """Render one deterministic episode per seed into ``out_dir/<name>-<condition>-seed<seed>-episode-0.mp4``."""
+def record(agent: Agent, name: str, condition: str, reward: str, seeds: Sequence[int], out_dir: str,
+           smooth: bool = False, on_state: Optional[Callable[[int, Any, dict], None]] = None) -> list[Path]:
+    """Render one deterministic episode per seed into ``out_dir/<name>-<condition>-seed<seed>-episode-0.mp4``.
+
+    Default: one frame after reset and one per decision (``scripts/figlib/frames.py`` relies on frame ``t`` = step ``t``).
+    ``smooth=True`` also stores the simulation frames between two decisions (``simulation_frequency`` frames per second);
+    the episode itself is unchanged. ``on_state(seed, unwrapped_env, info)`` is called after reset and after every step."""
     from gymnasium.wrappers import RecordVideo
 
     from common.envs import make_test_env
@@ -92,11 +97,17 @@ def record(agent: Agent, name: str, condition: str, reward: str, seeds: Sequence
     try:
         for seed in seeds:
             video_env = RecordVideo(env, out_dir, episode_trigger=lambda _: True, name_prefix=f"{name}-{condition}-seed{seed}")
-            obs, _ = video_env.reset(seed=seed)
+            if smooth:
+                env.unwrapped.set_record_video_wrapper(video_env)
+            obs, info = video_env.reset(seed=seed)
+            if on_state is not None:
+                on_state(seed, env.unwrapped, info)
             agent.start_episode(seed)
             done = False
             while not done:  # the video is written when the episode ends
-                obs, _, terminated, truncated, _ = video_env.step(agent.act(obs, deterministic=True))
+                obs, _, terminated, truncated, info = video_env.step(agent.act(obs, deterministic=True))
+                if on_state is not None:
+                    on_state(seed, env.unwrapped, info)
                 done = terminated or truncated
             if video_env.recording:  # gymnasium 1.x writes the file only on stop_recording (next reset / close)
                 video_env.stop_recording()

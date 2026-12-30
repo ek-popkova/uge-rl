@@ -16,19 +16,17 @@ point:} for three ordered trajectories, the success probability at which a gambl
 worth as much as the middle one measures the risk the reward tolerates (\cref{eq:indifference}), which can be compared
 across rewards. \emph{Learnable loophole} and \emph{missing attribute:} when learned policies show an undesirable
 pattern, one should check whether the reward encourages it (a loophole) or is merely indifferent to it (a missing
-attribute). \Cref{sec:reward-check} applies the first two checks before any training; \cref{sec:res-reward} returns to
+attribute). \Cref{sec:reward-check} applies the first two checks; \cref{sec:res-reward} returns to
 the other two.
 
 \subsection{Reward configurations}\label{sec:reward-configs}
 
 \paragraph{Design goals.}
-The assignment asks for the default \env{HighwayEnv} reward and at least one alternative that rewards driving at an
-appropriate speed, penalizes collisions, and penalizes undesirable lane positioning and unnecessary lane changes, and
-suggests three configurations: efficiency-oriented, safety-oriented and balanced. We therefore keep the environment's
-default reward as a reference and define three custom presets that share one functional form and differ only in their
-weights. All presets are used with both algorithms, and the weights were fixed before any agent was trained: they were
-chosen from simple, interpretable considerations and checked only on scripted baseline policies, never tuned on the
-learning curves of \ddqn{} or \ppo{} (\cref{sec:sota-reward}).
+A good driver keeps an appropriate speed, avoids collisions, stays in the right lane when possible and does not change
+lanes without need. We express these goals in one reward function and weight them in three ways: for efficiency, for
+safety and for a balance of the two. The default reward of \env{HighwayEnv} serves as a reference. All presets are used
+with both algorithms. The weights were chosen by hand before training and checked on
+the scripted baselines.
 
 \paragraph{Reward function.}
 All custom rewards are computed per step by a wrapper around the environment (\code{common/rewards.py}) from the
@@ -51,18 +49,16 @@ where
 \end{itemize}
 We do not use the environment's reward normalization (\cref{eq:default-reward}). It maps the reward to $[0,1]$,
 so every step earns a non-negative reward, including the step of a collision. The only deterrent against crashing is
-then the survival reward forgone after the crash, which depends on when the crash happens rather than on how large it
-is; a larger collision weight only raises this survival bonus and shrinks the speed signal relative to it. Without
+then the survival reward forgone after the crash, which depends on when the crash happens; a larger collision weight only raises this survival bonus and shrinks the speed signal relative to it. Without
 normalization, $w_{\mathrm{col}}$ is a direct penalty and the survival bonus disappears.
 
 \paragraph{Weights.}
 \Cref{tab:reward-weights} lists the three custom presets and the assignment's labels: Reward~A is efficiency,
 Reward~B safety and Reward~C balanced. The weights were set as round values that express the
 intended priorities: the speed weight decreases and the collision weight increases from efficiency to safety, and
-the keep-right and lane-change terms are absent from the efficiency preset and grow towards safety. In the safety
+the keep-right and lane-change terms are absent from the efficiency preset, and the lane-change penalty is largest for safety. In the safety
 preset the lane-change penalty (0.5) exceeds the largest reward of a single step ($0.2 + 0.1 = 0.3$), so a safety
-agent should change lanes only rarely, even when a lane change would help in dense traffic. The weights are defined
-in \code{REWARDS} in \code{common/config.py}.
+agent should change lanes only rarely, even when a lane change would help in dense traffic.
 
 \begin{table}[H]
   \centering
@@ -126,7 +122,7 @@ $T/2$ at 25\,m/s ($r^{\mathrm{speed}} = 0.5$). Their undiscounted returns are
 \end{table}
 
 All three presets pass the ordering test (\cref{tab:reward-analytic}), and their indifference points increase from
-efficiency to safety, so the intended gradient of caution is reflected in the reward and not only in the names. The
+efficiency to safety, so the presets are ordered by caution as intended. The
 default reward passes as well, but its crash costs only the survival reward forgone after it. Analytically, much
 smaller collision penalties would already keep the ordering ($w_{\mathrm{col}} > 6$ for efficiency, $> 1.5$ for
 balanced, $> 0$ for safety); the binding case is the empirical check below at low density, where crashes happen later
@@ -137,7 +133,7 @@ values that keep a clear gradient of caution between the presets.
 \paragraph{Empirical check on scripted policies.}
 The idealized trajectories ignore when crashes actually happen and which lane a slow vehicle uses, so we repeated the
 check on simulated episodes of the four scripted policies of \cref{sec:baseline}, 50 episodes per policy and
-density, with a 2,000-resample bootstrap; no agent was trained for this check. $G_{\mathrm{crash}}$ pools the crashed
+density, with a 2,000-resample bootstrap. $G_{\mathrm{crash}}$ pools the crashed
 episodes of all policies, $G_{\mathrm{slow}}$ comes from the slower policy, and $G_{\mathrm{succ}}$ from non-crashed
 episodes of the faster policy (of the idle policy where fewer than five exist).
 
@@ -168,7 +164,7 @@ density). With $\gam = 0.9$ or $0.8$ a late crash is discounted so strongly that
 efficiency and balanced presets fail the ordering at some densities, and only the safety preset passes everywhere.
 We therefore train both algorithms with $\gam = 0.99$.
 
-\paragraph{What the check does not guarantee.}
+\paragraph{Limitations of the check.}
 The check shows that the rewards rank idealized and scripted outcomes in the intended order; it does not show that a
 learned policy will avoid collisions. A collision penalty only changes the expected return, and an agent can still
 accept a crash risk below $1-p$, or fail to find a safe policy within the training budget. The indifference points also

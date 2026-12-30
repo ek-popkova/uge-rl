@@ -101,7 +101,7 @@ updates were under 2% of the wall time.
 python -m ppo.train --reward balanced --seed 0 --workers 4 --force
 python -m ppo.train --reward balanced --seed 0 --set clip_range=0.1 --force              # sensitivity variant
 python -m ppo.train --variant supp-ppo-kl --reward balanced --seed 0 --set policy_loss=kl --force  # PPO-KL (registered)
-python -m ppo.train --variant supp-a2c --reward balanced --seed 0 --set n_epochs=1 --set minibatch_size=1000 --force  # A2C-like
+python -m ppo.train --variant supp-a2c --reward balanced --seed 0 --set n_epochs=1 --set minibatch_size=2000 --force  # A2C-like
 python -c "from common.train_config import expand_supplementary_runs as g; [print(' '.join(r.cli_args())) for r in g()]"
 python -m ppo.train --reward balanced --seed 99 --variant tune-a --set n_epochs=5 --force # tuning run
 python -m ppo.train ... --resume                                                         # continue after a crash

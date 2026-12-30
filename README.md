@@ -14,10 +14,9 @@ conditions, so all shared code lives in the `common/` package.
 ├── common/       # shared code (see below): env config and factory, rewards, evaluation, metrics, training harness
 ├── ddqn/         # Double DQN implementation (buffer.py, agent.py, train.py)
 ├── ppo/          # PPO implementation: PPO-Clip and PPO-KL (core.py math, train.py trainer, agent.py; see ppo/README.md)
-├── scripts/      # scripted baselines, video recording (the only script that renders), pilot experiments (scripts/pilot/)
-├── tests/        # pytest: config, rewards, evaluation protocol, metrics, training harness (RandomTrainer end to end)
-├── docs/         # config_decisions.md, evaluation_protocol.md, performance_analysis.md
-├── notebooks/    # analysis notebooks
+├── scripts/      # baselines, run queue, test evaluation, figures and tables, videos, environment check; pilot/ and calibration/ experiments
+├── tests/        # pytest: config, rewards, metrics, evaluation, both algorithms, training harness, figures
+├── docs/         # evaluation protocol, configuration decisions, tuning log, SB3 calibration, performance analysis
 ├── report/       # LaTeX report (see report/README.md)
 └── results/      # outputs; git tracks only the logs and test CSVs behind the report figures
 ```
@@ -81,13 +80,12 @@ The shared settings live in `common/config.py` and were chosen from the environm
 
 ```bash
 pip install -r requirements-lock.txt   # includes pytest
-python -m pytest -m "not slow"    # fast tier: 126 tests in about 4 s (pure functions and fake envs; use during development)
-python -m pytest                  # full suite: 198 tests in 243 s (4 min 3 s; wall time varies 2-5x here, C8)
+python -m pytest -m "not slow"    # fast tier: 324 tests, about 1 min (no simulator; use during development)
+python -m pytest                  # full suite: 419 tests, several minutes
 ```
 
-The 72 `slow` tests create a real highway-env environment or run episodes (evaluation determinism, spawned workers, the
-training harness end to end with the `RandomTrainer`, the scripted baselines against `TARGET_PERFORMANCE`). Durations were
-measured on this machine with nothing else running; do not run the tests while training or timing benchmarks are running
+The 95 `slow` tests create a real highway-env environment or run episodes (evaluation determinism, spawned workers, the
+training harness end to end with the `RandomTrainer` and both real trainers, the scripted baselines against `TARGET_PERFORMANCE`). Do not run the tests while training or timing benchmarks are running
 (they load the CPU and distort the measured steps/s). When to run which tier: `CLAUDE.md`, "Tests: why they exist and when
 to run them".
 
@@ -190,8 +188,8 @@ interleaved, 645 steps each, three repetitions: 0.39-0.41%). The leader part the
 
 ## Calibration with Stable-Baselines3
 
-Before anything is frozen, reference implementations (SB3 DQN, which is vanilla DQN with a target network and **not** Double DQN, and SB3 PPO)
-are trained in our environment to check the reward presets, the density levels and test conditions, the seed-to-seed spread and the
+Before the budget and the targets were frozen, reference implementations (SB3 DQN, which is vanilla DQN with a target network and **not** Double DQN, and SB3 PPO)
+were trained in our environment to check the reward presets, the density levels and test conditions, the seed-to-seed spread and the
 budget / validation / target settings. **Calibration only**: these runs are never part of the DDQN vs PPO comparison and never enter the main
 tables. Code in `scripts/calibration/`, extra dependency in `requirements-calibration.txt`, run seeds `CALIBRATION_SEEDS = [99, 98]` (98 is used
 nowhere else), outputs in `results/calibration/` (deliberately outside `results/runs` and `results/eval`, so the main-grid loaders never see them),
@@ -226,6 +224,9 @@ seeds by outcome (crashed / near miss / completed) from a test CSV; `scripts/rec
 python -m scripts.record_video --algo ppo --checkpoint results/runs/ppo/balanced/main/seed0/final.pt --reward balanced \
     --from-eval-csv results/eval/ppo/balanced/main/seed0/main.csv --outcome crashed --n 3     # or --seeds 10003 10017
 ```
+
+An optional captioned collection (overview, all rewards and checkpoints; needs the checkpoints) goes to
+`results/videos/collection/`: `python -m scripts.make_videos --workers 8`.
 
 Loading a trained agent: `load_agent` in `scripts/record_video.py` (both algorithms implemented); the scripted
 baselines (`--algo idle`, ...) can be used to try the pipeline.

@@ -1,9 +1,16 @@
 \section{Reproducibility}\label{app:reproduction}
 
 \paragraph{Resources.}
-Code repository: \url{https://github.com/ek-popkova/uge-rl}. Videos of the learned policies: \todo{URL}. The
-episodes shown in \cref{fig:frames,fig:frames-ddqn} are in the following files (not under version control):
-\input{generated/videos}
+Code repository: \url{https://github.com/ek-popkova/uge-rl}. Videos of the learned policies:\\
+\url{https://drive.google.com/drive/folders/1qukCJWtnkikx7kKqviI9Fhbt5mIsHA9y}.
+The video \code{overview\_ddqn\_vs\_ppo.mp4} (4 minutes, with captions) shows the learning progress of both algorithms on
+one episode and then the final \ddqn{} (top) and \ppo{} (bottom) models on the same test episodes. The single clips are in
+one subfolder per algorithm, \code{ddqn\_videos} and \code{ppo\_videos}, with 48 clips each. Both contain the
+same test episodes (main condition; 12 over the four reward presets), sorted by preset and driven by the models of training seed~0 after 10\%,
+25\%, 50\% and 100\% of training. For each reward, the episodes are the lowest test seeds for which both final models
+complete the episode, both crash, or only one of them crashes; a case that does not occur has no clip. The file name
+gives the algorithm, the checkpoint (\code{milestone\_<p>pct} after $p$\,\% of training, or
+\code{final}) and the test seed. All videos play at twice real time.
 
 \paragraph{Repository structure.}
 Shared code lives in \code{common/} so both algorithms run under identical environment, reward and
@@ -69,11 +76,18 @@ python -m ddqn.train --reward balanced --seed 99 --variant tune-lr1e-4 \
 # final evaluation of all runs, then the figures and tables of this report
 python -m scripts.evaluate_runs --workers 8 --force
 python -m scripts.make_figures
+
+# videos of one checkpoint (final.pt or milestone_<p>pct.pt)
+python -m scripts.record_video --algo ppo --reward balanced \
+    --checkpoint results/runs/ppo/balanced/main/seed0/final.pt \
+    --seeds 10000 10001 10060 --out-dir results/videos/ppo_balanced_main_seed0
+# captioned comparison videos and the overview video
+python -m scripts.make_videos --workers 8
 \end{verbatim}
 The repository contains the validation and update logs and the per-episode test results of our runs, so all figures and
-tables except the frame figures can be rebuilt without training. The training scripts refuse to write into a run
+tables except the frame figure can be rebuilt without training. The training scripts refuse to write into a run
 directory that already holds results, and the evaluation skips results that exist, so the folder \code{results} has to
-be renamed before retraining. The checkpoints are not in the repository; the videos and the frame figures need the
+be renamed before retraining. The checkpoints are not in the repository; the videos and the frame figure need the
 training runs first. The tuning runs were made with the defaults of that time ($C = 500$), which the example sets
 explicitly.
 
@@ -118,15 +132,28 @@ validation episodes 20000--20019, test episodes 10000--10099.
     \bottomrule
   \end{tabular}
 \end{table}
-\ddqn{}: tuning varied only $\alpha$ ($10^{-4}$), $C$ (2,000) and $n_{\mathrm{grad}}$ (2), one at a time around the
-defaults; the rule of \cref{sec:hp-selection} selected $C = 2{,}000$ and kept the other two (mean balanced return over the
-last three validation points: 9.65 for $C = 2{,}000$, 9.28 for $n_{\mathrm{grad}} = 2$, 8.67 for the defaults, 3.45 for
-$\alpha = 10^{-4}$; the default is $C = 500$). Every value is the default of \code{DDQNConfig} in
-\code{common/train\_config.py}. \ppo{}: tuning varied the entropy coefficient (0.05) and the rollout length (2,000 and
-4,000 steps), one at a time around the defaults; the rule of \cref{sec:hp-selection} selected the rollout of 2,000 (mean
-balanced return over the last three validation points: 4.86 for 2,000 steps, 4.06 for 4,000, 3.93 for $c_{\mathrm{ent}}
-= 0.05$, 3.82 for the defaults, with a rollout of 1,000 steps). The \ppo{} values are the defaults of \code{PPOConfig}
-in the same file.
+Every value is a default in \code{common/train\_config.py}.
+
+\Cref{tab:tuning-ddqn,tab:tuning-ppo} list the tuning configurations. Each one changes a single parameter of the tuning
+defaults, which are the values of \cref{tab:hyperparameters} except for $C = 500$ (\ddqn{}) and a rollout of
+$4 \times 250 = 1{,}000$ steps (\ppo{}). The rule of \cref{sec:hp-selection} selected $C = 2{,}000$ for \ddqn{} and a
+rollout of $4 \times 500 = 2{,}000$ steps for \ppo{}; all other defaults were kept.
+
+\begin{table}[H]
+  \centering
+  \caption{\ddqn{} tuning: one run per configuration (seed 99, balanced preset), means over the last three validation
+  points. \textsuperscript{a}Balanced return, the selection criterion.}
+  \label{tab:tuning-ddqn}
+  \input{generated/tab_tuning_ddqn}
+\end{table}
+
+\begin{table}[H]
+  \centering
+  \caption{\ppo{} tuning; layout as in \cref{tab:tuning-ddqn}. \code{n\_steps} is the rollout length per environment
+  (4 environments).}
+  \label{tab:tuning-ppo}
+  \input{generated/tab_tuning_ppo}
+\end{table}
 
 \section{Additional figures}\label{app:figures}
 
@@ -153,7 +180,7 @@ in the same file.
   \centering
   \includegraphics[width=\textwidth]{f7_diagnostics_ddqn}
   \caption{\ddqn{} training diagnostics of the main grid, averaged per seed over bins of 6{,}000 environment steps, then
-  mean over 5 seeds with 95\% Student-$t$ band. (a) mean squared TD error on the sampled batch (the optimized loss is
+  mean over 5 seeds with 95\% Student-$t$ band. (a) Mean squared TD error on the sampled batch (the optimized loss is
   the Huber loss of the same errors); (b) mean $Q(s,a)$ of the online network for the actions in the sampled batch; (c) exploration rate $\varepsilon$; (d) gradient norm before clipping. Displayed intervals are clipped
   to the valid range of the metric.}
   \label{fig:diagnostics-ddqn}

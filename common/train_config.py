@@ -4,8 +4,8 @@
 checkpoint schedule). ``DDQNConfig`` and ``PPOConfig`` hold every hyperparameter the algorithms
 will need. The SHARED decisions are frozen here as plain defaults (gamma, network spec, milestone
 fractions; ``docs/config_decisions.md``, "Shared training decisions") and may only change by team
-agreement. Every field still marked ``# PLACEHOLDER: decide before training`` is a conventional starting
-point that only keeps the code runnable, see the "TO DECIDE BEFORE TRAINING" list in CLAUDE.md.
+agreement; the algorithm-specific values were decided by tuning (``docs/tuning_log.md``). No placeholder is left; the
+mechanism (``_ph(...)``, marker ``# PLACEHOLDER: decide before training``) stays for values added later.
 ``placeholders_in_use`` names the fields that still hold an undecided value; the training harness prints
 it and stores it in ``run_meta.json``. When a value is decided, replace ``_ph(...)`` by a plain default and
 remove the marker.

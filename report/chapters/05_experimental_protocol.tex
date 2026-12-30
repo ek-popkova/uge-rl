@@ -3,10 +3,8 @@
 \subsection{Common settings}
 Both algorithms are trained under identical conditions:
 \begin{itemize}
-  \item \textbf{Training budget:} 300,000 environment steps per model, the same for both algorithms; every run trains
-        for the full budget (no early stopping).
-  \item \textbf{Environment:} the configuration of \cref{sec:env-config} at medium density, identical for both
-        algorithms.
+  \item \textbf{Training budget:} 300,000 environment steps per model, without early stopping.
+  \item \textbf{Environment:} the configuration of \cref{sec:env-config} at medium density.
   \item \textbf{Network:} a multilayer perceptron (MLP) with two hidden layers of 256 units and ReLU for the \ddqn{}
         Q-network and the \ppo{} actor ($25 \to 256 \to 256 \to 5$, 73,733 parameters); the \ppo{} critic is a separate
         network of the same size. $\gam = 0.99$ for both.
@@ -20,8 +18,7 @@ Both algorithms are trained under identical conditions:
   \item \textbf{Calibration:} before the main grid, ten runs of the Stable-Baselines3~\cite{raffin2021sb3} implementations
         of DQN (vanilla, not Double DQN) and \ppo{} were used to set the training budget, the validation schedule, the
         rule of three consecutive validation points and the target level \code{strong} (\cref{sec:metrics}). They had
-        200,000 steps each and were evaluated on the validation episodes only. They are not part of the comparison (only
-        \cref{sec:res-reward} refers to them), and the reward weights were not changed after them.
+        200,000 steps each and were evaluated on the validation episodes only.
 \end{itemize}
 
 \subsection{Evaluation protocol}\label{sec:eval-protocol}
@@ -30,7 +27,6 @@ Both algorithms are trained under identical conditions:
         validation episodes, giving 25 points per learning curve. The $x$-axis of every curve is environment steps.
   \item \textbf{Final evaluation:} the final checkpoint of each model is evaluated once on 100 test episodes per test
         condition, with the same episode seeds for every model, so all models face identical starting situations.
-        Nothing is selected on the test episodes.
   \item \textbf{Policy at evaluation:} deterministic for both algorithms (greedy action for \ddqn{}, most probable
         action for \ppo{}), without learning or exploration.
   \item \textbf{Test conditions:} all evaluation-only (\cref{tab:test-conditions}).
@@ -48,15 +44,14 @@ Both algorithms are trained under identical conditions:
     \code{main}    & nothing (new episodes) & headline result \\
     \code{low}     & density 0.4 & generalization to easier traffic \\
     \code{high}    & density 1.0 & generalization to harder traffic \\
-    \code{long}    & 60\,s episodes, 30 vehicles & does the policy keep driving safely for longer? \\
+    \code{long}    & 60\,s episodes, 30 vehicles & safety over longer episodes \\
     \code{precise} & \env{highway-v0}, 15\,Hz physics, collisions between other vehicles
                    & dependence on the coarse physics of the fast variant \\
     \bottomrule
   \end{tabularx}
 \end{table}
 
-All models are trained under the same condition (medium density), so \ddqn{} and \ppo{} are compared under identical
-training conditions, and their generalization is tested on the unseen low and high densities. Training separate models
+All models are trained at medium density, and their generalization is tested on the unseen low and high densities. Training separate models
 at every density would triple the number of runs and is outside our compute budget. Crash rates per episode are not
 comparable between 30\,s and 60\,s episodes, so \code{long} is compared with \code{main} through crashes per km. This
 risk can rise over a longer episode even for a fixed policy (\emph{idle}: from 1.28 to 1.59 crashes per km), so a
@@ -69,12 +64,11 @@ All metrics are recorded per episode:
         recomputed from the same episode. Returns are compared only within one reward.
   \item \textbf{Mean speed} (m/s) and \textbf{distance traveled} (m).
   \item \textbf{Completion rate:} share of episodes that reach the time limit without a collision.
-  \item \textbf{Collision rate:} share of episodes that end in a collision (at most one collision per episode, since a
+  \item \textbf{Collision rate} (also called crash rate): share of episodes that end in a collision (at most one collision per episode, since a
         collision terminates the episode); the \textbf{collision-free rate} is its complement. \textbf{Collisions per
         km} are aggregated as total collisions over total distance.
-  \item \textbf{Near-collision:} an episode without a collision in which the time-to-collision with the vehicle ahead
-        in the ego lane fell below 1.5\,s; we also count the steps with time-to-collision below 1.5\,s. The threshold
-        was fixed before training. Only the leader in the ego lane is considered, so cut-ins and conflicts with vehicles
+  \item \textbf{Near collision:} an episode without a collision in which the time-to-collision with the vehicle ahead
+        in the ego lane fell below 1.5\,s. Only the leader in the ego lane is considered, so cut-ins and conflicts with vehicles
         behind are not captured, and the time-to-collision is evaluated once per decision step (1\,Hz), so shorter
         events are missed.
   \item \textbf{Lane behavior:} lane changes per episode (actual changes of the lane index), lane-change reversals
@@ -93,37 +87,35 @@ machines. We therefore compare quantities that do not depend on the hardware:
         24.8\,m/s, i.e.\ strictly better than idle on both) and \code{strong} (collision rate at most 0.4 and mean speed
         at least 25.5\,m/s). No scripted baseline reaches either level. The level \code{beats\_idle} is derived from the
         idle baseline. The level \code{strong} was chosen after the calibration as one that a learning agent can reach;
-        the two calibration runs that reached it were both DQN runs, so it is not neutral between the algorithms. The
+        the two calibration runs that reached it were both DQN runs, so it may favor \ddqn{}. The
         plateau is computed on the validation return under the run's own reward: the final level is the mean over the
         last 20\% of the validation points, the improvement is the final level minus the first validation value, and the
         plateau point is the earliest validation point from which the rolling mean over the five points starting there
         stays within $0.1 \times$ the improvement of the final level. By this definition every run that improves has a
         plateau point, at 252,000 steps at the latest, and a point inside the last 20\% of the curve is reported as
         censored. Because the target levels require fast driving, we also use a measure based on the return, chosen
-        after the runs: the first of three consecutive validation points at which a run's own return reaches 90\% of the
-        final gain of \ppo{} over \emph{slower} under the same reward (final: mean over the last five validation points
+        after the runs: the first of three consecutive validation points at which a run's own gain in return over \emph{slower} reaches 90\% of the final gain of \ppo{} under the same reward (final: mean over the last five validation points
         and the five seeds).
   \item \textbf{Gradient computation:} the number of gradient updates and of samples processed by them per
         environment step.
   \item \textbf{Inference cost:} at evaluation both policies are a single forward pass through the same
         $25 \to 256 \to 256 \to 5$ network (the \ddqn{} Q-network or the \ppo{} actor), i.e.\ 73,216
-        multiply-accumulate operations per decision, so their inference cost is identical by construction.
+        multiply-accumulate operations per decision, so their inference cost is the same.
 \end{itemize}
 Wall-clock training time and measured inference time (median over 1,000 single-observation calls on one CPU thread)
-are reported per machine, together with the machine description, and are used only to compare runs of the same
-algorithm.
+are reported per machine in \cref{sec:res-compute}.
 
 \subsection{Hyper-parameter selection}\label{sec:hp-selection}
 Shared settings (budget, network, $\gam$, validation schedule) are fixed for both algorithms. Each algorithm's own
 hyper-parameters were tuned with the same budget: at most four configurations (the defaults plus up to three
-variations), one run each with a dedicated tuning seed that is never used for results, on the balanced reward at
+variations), one run each with a separate tuning seed, on the balanced reward at
 medium density, evaluated on the validation episodes only. The configuration with the highest mean balanced return
 over the last three validation points was selected, ties broken by the lower collision rate. Hyper-parameter
 sensitivity is then studied one parameter at a time around the selected values, with three seeds per setting on the
 balanced reward: the learning rate at 1/3 and 3 times its value for both algorithms, the duration of the
 $\varepsilon$ decay $\pm 0.2$ of the budget for \ddqn{}, and the clipping parameter $\epsilon_{\mathrm{clip}} \pm 0.1$ for \ppo{}. The base
 setting is the corresponding main-grid run, so the sensitivity study adds 24 runs. Tuning used a single seed and only the balanced reward, and the selected values are used for all
-rewards; this is a limitation of the budget. Final values for both algorithms are in \cref{app:hyperparameters}.
+rewards, because the budget did not allow tuning per reward. Final values for both algorithms are in \cref{app:hyperparameters}.
 
 \subsection{Statistical methodology}\label{sec:stats}
 \paragraph{State of the art.}
@@ -138,9 +130,8 @@ experiments with three seeds) and show the individual runs in \cref{fig:tradeoff
 use the $t$-interval rather than a bootstrap because a bootstrap over five values cannot leave the observed range and
 underestimates the uncertainty when the standard deviation itself is estimated from so few runs. Baselines have no
 training seed, so their intervals are Wilson intervals~\cite{wilson1927} over episodes. Five seeds support only coarse
-conclusions~\cite{patterson2024empirical}; differences within the intervals are not interpreted. We call a difference
-clear only when the intervals do not overlap. This criterion is conservative, so overlapping intervals do not show that
-two settings are equal.
+conclusions~\cite{patterson2024empirical}. We call a difference clear when the intervals do not overlap; overlapping
+intervals do not mean that two settings are equal.
 
 \subsection{Experiments}
 \Cref{tab:experiments} maps the experiments to the subsections of \cref{sec:results}.
@@ -160,7 +151,8 @@ two settings are equal.
     Reward design & the same 40 models, compared across rewards & \cref{sec:res-reward} \\
     Traffic density & the same 40 models on low and high density & \cref{sec:res-density} \\
     Hyper-parameter sensitivity & 24 runs (4 settings $\times$ 3 seeds per algorithm) & \cref{sec:res-hp} \\
-    Qualitative behavior & videos of the same test episodes for both algorithms, final checkpoints
+    Qualitative behavior & frames and videos of the same test episodes for both algorithms, final checkpoints (videos also at
+        10\%, 25\% and 50\% of training)
       & \cref{sec:res-qualitative} \\
     Computational cost & all runs & \cref{sec:res-compute} \\
     Supplementary \ppo{} experiments (outside the comparison)

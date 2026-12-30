@@ -1,6 +1,6 @@
 # Tuning log
 
-The team fills this in during hyperparameter tuning. The rules are fixed before any tuning
+Log of the finished hyperparameter tuning (4 of 4 configurations per algorithm). The rules were fixed before any tuning
 (`docs/config_decisions.md`, "Shared training decisions"):
 
 - at most **4 configurations per algorithm**: the defaults + up to 3 variations; only algorithm-specific hyperparameters

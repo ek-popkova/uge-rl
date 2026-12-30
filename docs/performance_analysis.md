@@ -4,6 +4,9 @@ Analysis date: 2026-11-20. Read-only analysis: nothing in `scripts/pilot/` or
 `common/` was changed, and the pilot was not interrupted. The pilot's compute had
 finished (all experiments done) before the last two diagnostic tests below.
 
+The configuration problem C2 has been fixed since (`docs/config_decisions.md`): `common/config.py` uses 5 Hz and 20 vehicles; the text
+below describes the state on the analysis date.
+
 Issue IDs (`C1`, `C2`, ...) are referenced from `CLAUDE.md` / `AGENTS.md`.
 
 ## 1. Summary

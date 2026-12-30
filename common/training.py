@@ -184,7 +184,7 @@ class TrainContext:
 
 
 class Trainer(ABC):
-    """The algorithm-specific part of a training run (to be implemented by DDQN and PPO)."""
+    """The algorithm-specific part of a training run (implemented by DDQN and PPO)."""
 
     #: env steps per ``collect_and_update`` call (DDQN: 1, PPO: ``n_envs * n_steps``)
     step_granularity: int = 1

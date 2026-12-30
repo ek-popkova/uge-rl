@@ -65,7 +65,7 @@ def test_shared_decisions_are_frozen_and_equal_for_both_algorithms():
     # no placeholder is left: the shared values are decided, and both algorithms' own values were decided by tuning
     # (docs/tuning_log.md; pinned in tests/test_frozen_values.py)
     assert placeholders_in_use(DDQNConfig()) == [] and placeholders_in_use(PPOConfig()) == []
-    # the budget is frozen after the calibration (tests/test_frozen_values.py); only algorithm-specific values are placeholders
+    # the budget is frozen after the calibration (tests/test_frozen_values.py)
     assert placeholders_in_use(TrainBudget()) == []
     assert TrainBudget().checkpoint_every_env_steps == 10_000
 
@@ -235,7 +235,7 @@ def test_sensitivity_grid_expands_to_24_runs_skipping_the_base_values():
     for r in runs:
         by_setting.setdefault((r.algo, r.variant), []).append(r.seed)
     assert all(seeds == SENSITIVITY_SEEDS for seeds in by_setting.values())  # 3 seeds per setting
-    # absolute values for the CURRENT bases (DDQN placeholders lr 5e-4, eps_decay_fraction 0.3; PPO decided lr 3e-4, clip_range 0.2)
+    # absolute values for the CURRENT bases (DDQN lr 5e-4, eps_decay_fraction 0.3; PPO decided lr 3e-4, clip_range 0.2)
     assert sorted(by_setting) == sorted([
         ("ddqn", "lr=0.000166667"), ("ddqn", "lr=0.0015"),
         ("ddqn", "eps_decay_fraction=0.1"), ("ddqn", "eps_decay_fraction=0.5"),

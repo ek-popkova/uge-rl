@@ -96,7 +96,7 @@ Frames of the same test episodes (condition \code{main}) driven by PPO balanced 
 - placement: results chapter
 - include: `\input{generated/tab_conditions}`
 
-Robustness to the episode length and the simulation frequency: main-grid models on \code{main} (30\,s, 5\,Hz), \code{long} (60\,s episodes) and \code{precise} (15\,Hz physics, collisions between other vehicles enabled). Crashes per 100\,km (ratio of sums) compare the two episode lengths fairly. Mean over training seeds with 95\% Student-$t$ interval; baselines with the Wilson interval for the crash rate.
+Robustness to the episode length and the simulation frequency: main-grid models on \code{main} (30\,s, 5\,Hz), \code{long} (60\,s episodes) and \code{precise} (15\,Hz physics, collisions between other vehicles enabled). Crashes per 100\,km (ratio of sums) normalize for the distance driven. Mean over training seeds with 95\% Student-$t$ interval; baselines with the Wilson interval for the crash rate.
 
 ## tab_cost
 

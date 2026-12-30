@@ -2,6 +2,7 @@
 
 Every value in `common/config.py` with the value chosen, the `highway-fast-v0` default, and the evidence it rests on.
 Sources: **P** = `results/pilot/PILOT_REPORT.md`, **RF2** = `results/pilot/reward_final_v2/REWARD_FINAL_V2.md`, **PA** = `docs/performance_analysis.md`.
+P and RF2 are generated files and not in git (`README.md`, "Reproducing the pilot", regenerates RF2; `scripts/pilot/` has the code of both).
 All pilot numbers use scripted baseline policies (random, idle, slower, faster), 50 episodes per cell, seeds 1000..1049;
 no learning agent was trained, so the calibration is independent of the two compared algorithms.
 
@@ -122,8 +123,8 @@ budget (`total_env_steps`, validation interval and episodes) is frozen as well (
 Agreed by the team and identical for DDQN and PPO; code: `common/train_config.py`, `common/networks.py`, `common/config.py`
 (tuning and sensitivity constants), `common/aggregate.py`. **These may only change by team agreement. A change after the main
 grid has started is reported as a deviation** (`docs/evaluation_protocol.md` section 10). The budget and the target values were frozen after
-the SB3 calibration (next section); no shared item is open any more. Everything else that is still a placeholder
-(`CLAUDE.md`, "TO DECIDE BEFORE TRAINING") is an algorithm-specific hyperparameter and stays with its owner; after tuning none is left.
+the SB3 calibration (next section); no shared item is open any more. The algorithm-specific
+hyperparameters were decided by their owners during tuning (sections below); no placeholder is left.
 
 | Decision | Value | Justification |
 |---|---|---|
