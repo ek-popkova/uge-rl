@@ -80,7 +80,7 @@ The action-value function $\Q(\state, \action; \theta)$ is the shared MLP of \cr
 Kinematics observation flattened to 25 features, two hidden layers of 256 ReLU units and one output per meta-action
 ($25 \to 256 \to 256 \to 5$, 73,733 parameters), with PyTorch's default \code{nn.Linear} initialization. The TD target is
 \begin{equation}
-  y_t = r_t + \gam\,(1 - d_t)\,\Q\!\bigl(\state_{t+1}, \argmax_{\action'} \Q(\state_{t+1}, \action'; \theta);\, \thetat\bigr),
+  y_t = r_t + \gam\,(1 - d_t)\,\Q\bigl(\state_{t+1}, \argmax_{\action'} \Q(\state_{t+1}, \action'; \theta);\, \thetat\bigr),
   \label{eq:ddqn-target}
 \end{equation}
 where $d_t = 1$ only for a true termination (a collision) and $d_t = 0$ after a time-limit truncation, so the value of
@@ -170,18 +170,16 @@ loss term is required when the policy and value networks share parameters, and a
 sustain exploration; both variants estimate advantages with truncated GAE. In the original ablation on seven
 continuous-control tasks, clipping with $\epsilon_{\mathrm{clip}} = 0.2$ scored best (0.82 on a scale where a random
 policy gives 0 and the best result per task 1), ahead of $\epsilon_{\mathrm{clip}} = 0.1$ and 0.3 (0.76 and 0.70) and of
-the KL penalties (at most 0.74); on Atari the paper used $\epsilon_{\mathrm{clip}} = 0.1$ annealed to zero. These are
-the reference points for our sensitivity analysis of $\epsilon_{\mathrm{clip}}$, with the caveat that the ablation used
-Gaussian policies.
+the KL penalties (at most 0.74); on Atari the paper used $\epsilon_{\mathrm{clip}} = 0.1$ annealed to zero. We compare
+our sensitivity analysis of $\epsilon_{\mathrm{clip}}$ with these values, although the ablation used Gaussian policies.
 
 \subparagraph{Implementation details and the role of PPO-KL.}
 PPO's performance depends strongly on implementation details. Engstrom et al.~\cite{engstrom2020implementation}
 show that four code-level optimizations of the reference implementation (value-function clipping, reward scaling,
 orthogonal initialization and learning-rate annealing) matter more for the final reward than the choice between the
 PPO and TRPO update rules. Andrychowicz et al.~\cite{andrychowicz2021matters} compare many such design choices of
-on-policy methods in a large-scale study. Both studies used continuous-control benchmarks, so we take their
-recommendations as defaults rather than guarantees for HighwayEnv; the choices we follow are cited where they are made
-in our implementation below.
+on-policy methods in a large-scale study. Both studies used continuous-control benchmarks, so their recommendations may not
+transfer to HighwayEnv, and we use them only as a starting point.
 
 Hsu et al.~\cite{hsu2020revisiting} show in a bandit test that clipping can fail with softmax policies over many
 actions (about half of the runs with 100 actions, none with 10; their Fig.~8), so with five meta-actions we do not
@@ -225,7 +223,7 @@ summarized in \cref{tab:ppo-sota-studies}.
 The results do not give a consistent ranking of value-based and policy-based methods. Among the studies reviewed, none
 compares PPO with Double DQN on the HighwayEnv highway scene with discrete meta-actions, which is the setting of this
 work. Wang et al.~\cite{wang2024decision} also describe a comparison of DQN with PPO in HighwayEnv, but the paper shows
-a return curve only for DQN, so it is not listed in the table.
+a return curve only for DQN.
 
 \subparagraph{Summary of the on-policy methods.}
 The methods differ in how they estimate the advantage, how often they reuse a batch, and how they limit the size of a
@@ -282,7 +280,7 @@ phases:
         \end{equation}
         Here $m_{t+1}=1$ when the episode ends after step $t$, for any reason, so the recursion never accumulates terms
         from the next episode in the same rollout; $m^{\mathrm{term}}_{t+1}=1$ only for a true termination (a collision,
-        \cref{sec:termination}), where $V(s_{t+1})$ is set to zero, whereas after a time-limit truncation the value of
+        \cref{sec:termination}), where $V_\phi(s_{t+1})$ is set to zero, whereas after a time-limit truncation the value of
         the last state is still bootstrapped (Andrychowicz et al.~\cite{andrychowicz2021matters} study this choice).
         The value targets are the $\lambda$-returns $\hat{R}_t = \hat{A}_t + V_\phi(\state_t)$.
   \item \textbf{Update.} Ten epochs over the rollout, each split into 20 shuffled minibatches of 100 transitions. In
@@ -324,9 +322,7 @@ shuffling and initialization use generators derived from the run seed, so a run 
 continues exactly. All values are listed in \cref{tab:hyperparameters}.
 
 \subsection{Value-based vs.\ policy-based learning}\label{sec:vb-vs-pb}
-The assignment recommends an actor-critic such as \ppo{} because it contrasts with \ddqn{} in learning stability and
-sample efficiency. The two algorithms differ along four axes, which frame the comparison in \cref{sec:res-ddqn-ppo};
-where the literature suggests an expectation for our experiments, we state it. \Cref{tab:vb-vs-pb} summarizes them.
+\ppo{}, an actor-critic method, contrasts with \ddqn{} in learning stability and sample efficiency. The two algorithms differ along four axes; \cref{tab:vb-vs-pb} compares our implementations.
 \begin{itemize}
   \item \textbf{Off-policy vs.\ on-policy.} \ddqn{} learns $\Q^{*}$ from transitions generated by any earlier
         behavior policy and keeps them in a replay buffer, where each one is sampled many times. \ppo{} improves the
@@ -367,7 +363,7 @@ where the literature suggests an expectation for our experiments, we state it. \
     What is learned & $\Q(\state, \action)$; policy derived by $\argmax$ & $\pol_\theta(\action \mid \state)$ and a separate critic $V_\phi(\state)$ \\
     Data & off-policy, replay buffer & on-policy, rollouts discarded after the update \\
     Target & bootstrapped Double DQN target, \cref{eq:ddqn-target} & GAE advantages and $\lambda$-returns, \cref{eq:gae} \\
-    Stabilizer & target network, Double target, Huber loss & clipped surrogate (or KL penalty), several small epochs \\
+    Stabilizer & target network, Double target, Huber loss & clipped surrogate (or KL penalty) \\
     Exploration & $\varepsilon$-greedy, scheduled & sampling from $\pol_\theta$, entropy bonus \\
     Trained networks & 1 (73,733 parameters) & 2 (73,733 + 72,705 parameters) \\
     \bottomrule

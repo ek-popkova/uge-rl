@@ -5,13 +5,12 @@ We use the highway task of \env{HighwayEnv}~\cite{highway-env} in its faster var
 the road, vehicle dynamics, observation, actions, termination and reward with \env{highway-v0}, but simulates the
 physics at 5\,Hz instead of 15\,Hz, checks collisions only for the ego vehicle, and changes the defaults to 3 lanes,
 20 vehicles, 30\,s episodes and an initial ego spacing of 1.5 (\env{highway-v0}: 4 lanes, 50 vehicles, 40\,s, 2). At
-20 vehicles it ran about 2.5 times faster per step in our measurements, which made five training seeds per
-configuration affordable within the 300k-step budget. To check that the coarser physics does not change the task, we
+20 vehicles it ran about 2.5 times faster per step in our measurements, which made five training seeds of 300,000 steps per configuration affordable. To check that the coarser physics does not change the task, we
 evaluate every model also on \env{highway-v0} with the configuration of \cref{tab:env-config} (including the ego
 spacing of 1.5), at 15\,Hz and with collisions between other vehicles enabled (the \code{precise} test condition,
 \cref{sec:eval-protocol}); for the scripted baselines, crash rates differ by at most 3
 percentage points and mean speeds by at most 0.12\,m/s between the two variants. \Cref{tab:env-config} lists the
-configuration; it matches \code{BASE\_CONFIG} and \code{DENSITIES} in \code{common/config.py}.
+configuration.
 
 \begin{table}[H]
   \centering
@@ -34,7 +33,7 @@ configuration; it matches \code{BASE\_CONFIG} and \code{DENSITIES} in \code{comm
   \end{tabularx}
 \end{table}
 
-The densities were chosen on scripted policies before any agent was trained. At medium density the default cruising
+The densities were chosen with the scripted policies of \cref{sec:baseline}. At medium density the default cruising
 policy (idle) crashed in 54\% of the 50 pilot episodes while a policy that only slows down never crashed, so the
 trade-off between speed and safety is present; low density is easy and high density is hard but still feasible for the
 slow policy. On the 100 test episodes idle crashes in 71\% (Wilson 95\% interval 61--79\%, \cref{tab:baselines}); the
@@ -58,12 +57,12 @@ and a policy-based method.
 
 \subsubsection{Action space}
 The action space is \code{DiscreteMetaAction} with five meta-actions, executed by low-level steering and speed
-controllers. We verified their semantics in the simulator (\cref{tab:actions}).
+controllers. \Cref{tab:actions} lists their effect in the simulator.
 
 \begin{table}[H]
   \centering
   \small
-  \caption{Meta-actions and their effect, verified in \env{HighwayEnv}~1.12.1.}
+  \caption{Meta-actions and their effect in \env{HighwayEnv}~1.12.1.}
   \label{tab:actions}
   \begin{tabularx}{\linewidth}{@{}clX@{}}
     \toprule

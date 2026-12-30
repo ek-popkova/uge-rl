@@ -6,10 +6,11 @@ report/
 ├── preamble.tex          # packages, layout, macros (\todo, \env, RL notation)
 ├── frontmatter/          # title page
 ├── chapters/             # one .tex per section:
-│   ├── 00_abstract  01_introduction  02_problem_formulation  03_methods
+│   ├── 00_abstract (not included in main.tex)  01_introduction  02_problem_formulation  03_methods
 │   ├── 04_reward_design  05_experimental_protocol  06_results
 │   └── 07_discussion  08_conclusion  A_appendix
-├── figures/              # plots/images used by the report (PDF preferred)
+├── figures/              # plots of the report (PDF), written by scripts/make_figures.py
+├── generated/            # result tables (.tex) and draft captions, written by scripts/make_figures.py
 ├── bibliography/         # references.bib
 ├── .latexmkrc            # build config (output goes to build/)
 ├── build.ps1 / build.sh  # build scripts
@@ -117,10 +118,9 @@ This simply deletes the `build/` folder.
   or a `State of the art` subsection. Add a new chapter to the list in `main.tex`. Chapters are pulled in with
   `\input` (not `\include`), so they do not force page breaks.
 - **Placeholders:** use `\todo{...}` (red, visible in the PDF). Search for `TODO` before submitting.
-- **Figures:** save plots from the notebooks into `report/figures/` as PDF (vector) and reference them by
-  name only (`\includegraphics{learning_curves}`, thanks to `\graphicspath`).
+- **Figures and result tables:** never edit them by hand; `python -m scripts.make_figures` writes `figures/` and
+  `generated/`. Reference figures by name only (`\includegraphics{f1_tradeoff}`, thanks to `\graphicspath`).
 - **Cross-references:** label as `sec:`, `fig:`, `tab:`, `eq:` and use `\cref{...}`.
 - **Citations:** add entries to `bibliography/references.bib`, cite with `\cite{key}`.
 - **Commit only sources.** `build/` and all LaTeX intermediates are git-ignored; do not commit the PDF.
-  Large figures can be regenerated from the notebooks, commit the final ones that the report needs.
 - Edit title, authors, course and year at the top of `main.tex`.

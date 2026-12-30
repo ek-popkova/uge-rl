@@ -22,9 +22,7 @@ between lanes, to which this reward is indifferent (13.8 lane changes per episod
 explanation: until a policy has learned to overtake, braking scores more than fast driving, clearly under default,
 balanced and safety but only slightly under efficiency. \ddqn{} learns to overtake safely enough for speed to pay off,
 under safety only just; \ppo{} settles in slow driving first. Making speed pay off earlier with the supplementary
-\code{speed} preset is the only change that made \ppo{} faster (24.9\,m/s), and it made crashes visible (6\%). The low
-crash rates of \ppo{} under the main presets therefore come from slow driving and not from the size of the collision
-penalty. For \ddqn{} the safety preset gives slower driving with fewer near collisions. On the training density five
+\code{speed} preset is the only change that made \ppo{} faster (24.9\,m/s), and it made crashes visible (6\%). The low crash rates of \ppo{} under the main presets therefore come from slow driving, and a larger collision penalty does not lower them further. For \ddqn{} the safety preset gives slower driving with fewer near collisions. On the training density five
 seeds do not establish a difference in crash rate between the presets, but at high density the safety models crash
 clearly less (29\%) than the default (56\%) and efficiency (60\%) models.
 
@@ -35,13 +33,11 @@ and crashes in 29--60\% of the episodes, and at low density 8 of its 20 models f
 finer 15\,Hz physics changes little for either algorithm. In 60\,s episodes \ppo{} still crashes in at most 3\% of the
 episodes, while the crash rate of \ddqn{} rises to 16--34\%, mostly because the episodes are twice as long. In the
 tested ranges \ddqn{} depends on its learning rate, while \ppo{} shows no clear sensitivity to its learning rate, its
-clip range or the choice between clipping and a KL penalty. \ppo{} is therefore the more robust algorithm with respect
-to traffic density. It also reacts less to the learning rate, partly because its slow policy has little return to lose;
+clip range or the choice between clipping and a KL penalty. Overall, \ppo{} is the more robust algorithm in these tests. Its low sensitivity to the learning rate is partly explained by its slow policy, which has little return to lose;
 \ddqn{} keeps the higher mean return at every tested learning rate.
 
 \paragraph{Outlook.}
 On this task the choice between the two methods is a choice of failure mode: fast driving with a residual crash rate and
-poor transfer, or safe and robust but slow driving. In both cases the reward alone controlled the speed--safety trade-off
-poorly. The most promising next steps are methods that bound the crash rate directly instead of weighting it in the
+poor transfer, or safe and robust but slow driving. In both cases the four main presets controlled the speed--safety trade-off only weakly. The most promising next steps are methods that bound the crash rate directly instead of weighting it in the
 reward, combined with training on several densities for \ddqn{} and with rewards whose indifference point lets speed pay
 off earlier for \ppo{}.

@@ -26,12 +26,11 @@ trained with it. Where the reward is indifferent, undesirable behavior is not co
 and only a reward that makes speed pay off earlier (the supplementary \code{speed} preset) moved it out of slow driving.
 
 \paragraph{Interpretation.}
-The two outcomes are consistent with the differences in data reuse and exploration described in \cref{sec:vb-vs-pb},
-although our experiments do not isolate the mechanism. Both algorithms start with fast driving and frequent crashes.
+The two outcomes can be explained by the difference in data reuse described in \cref{sec:vb-vs-pb},
+although we did not test this separately. Both algorithms start with fast driving and frequent crashes.
 \ddqn{} keeps the last 50,000 transitions in its replay buffer and reuses them many times, is fast from the first
 validation point on, and then learns which situations lead to a crash. \ppo{} discards each rollout after its update,
-and within about 10,000 steps its policy has slowed down to about 21\,m/s; from there faster driving pays off only after
-overtaking has been learned (\cref{sec:res-reward}), so it converges to a stable but poor policy, as reported for \ppo{}
+and within about 10,000 steps the speed of its training episodes has fallen to about 21\,m/s; from there faster driving pays off only after overtaking has been learned (under efficiency it is about even with braking, \cref{sec:res-reward}), so it converges to a stable but poor policy, as reported for \ppo{}
 in a lane-change study~\cite{sun2024lanechange}. The reward check is consistent with both outcomes, given the survival
 of each policy, which is known only after training: \ddqn{} survives often enough at high speed for speed to pay off,
 whereas \ppo{} settles in slow driving before it has learned to overtake safely. Applied to the survival of \ddqn{} at
@@ -44,8 +43,7 @@ at high density, the slower safety models reach nominally more than the efficien
 \subsection{Limitations}
 \begin{itemize}
   \item \textbf{Few seeds.} Five training seeds per main configuration and three per sensitivity setting give wide
-        Student-$t$ intervals; several differences discussed in \cref{sec:results} lie within them and are not
-        interpreted. Each model is tested on 100 episodes.
+        Student-$t$ intervals; several differences in \cref{sec:results} lie within them. Each model is tested on 100 episodes.
   \item \textbf{One environment, one training density.} All models were trained on \env{highway-fast-v0} with three
         lanes, 20 other vehicles and medium density; generalization was tested only on density, episode length and
         simulation frequency. The poor transfer of \ddqn{} to other densities may be specific to training on a single
@@ -54,27 +52,26 @@ at high density, the slower safety models reach nominally more than the efficien
         times, throughput and inference times are not comparable between the algorithms; only environment steps,
         gradient updates and parameter counts are (\cref{sec:res-compute}).
   \item \textbf{Fixed budget.} With 300,000 environment steps the \ddqn{} value estimates were still growing, and two
-        plateaus (one \ddqn{} and one \ppo{} seed) fall into the last 20\% of training. Whether \ppo{} would leave slow
-        driving with a larger budget, or \ddqn{} would lower its crash rate, is not known.
+        plateaus (one \ddqn{} and one \ppo{} seed) fall into the last 20\% of training. A larger budget might help
+        \ppo{} under the efficiency preset, where its validation speed rose by about 0.3\,m/s per 60,000 steps in the second half of training, mainly in two of the five seeds. Under the other presets its speed hardly changed in this time, so more steps alone would probably not be enough. Whether \ddqn{} would lower its crash rate with more
+        training is not known.
   \item \textbf{Final checkpoint only.} Only the last checkpoint of each run is tested, although single \ddqn{} runs still
         change strongly between late validation points (one from 20.0 to 29.4\,m/s within 24,000 steps).
   \item \textbf{Limited tuning.} Hyper-parameters were tuned on one seed and the balanced reward only, with at most four
-        configurations per algorithm, and used unchanged for the other presets; for \ppo{} only the rollout length was
-        changed.
+        configurations per algorithm, and used unchanged for the other presets. The tuning changed only one default per algorithm: the target-update interval for \ddqn{} and the rollout length for \ppo{}.
   \item \textbf{Target levels.} The level \code{strong} was chosen after calibration runs in which only DQN reached it, and
         both levels require driving faster than \emph{idle}. The steps to a target level therefore favor the value-based
         agent; the returns and crash rates do not depend on them.
   \item \textbf{Simulator realism.} The simulator uses simple vehicle dynamics, scripted traffic and five discrete
         meta-actions at 1\,Hz; its realism is limited, and the 5\,Hz simulation of \env{highway-fast-v0} is coarser
         than the default one (the \code{precise} condition shows no effect on our results). The metrics have their own
-        limits: \code{overtakes} counts vehicles passed rather than maneuvers, and the near-collision rate depends on
+        limits: the number of overtakes counts vehicles passed rather than maneuvers, and the near-collision rate depends on
         the threshold of 1.5\,s.
 \end{itemize}
 
 \subsection{Possible improvements}
 \begin{itemize}
-  \item \textbf{Bounding the crash rate directly.} Both algorithms trade safety against speed only through the
-        collision weight of the reward, and \cref{sec:res-reward} shows how indirect this is. Constrained formulations
+  \item \textbf{Bounding the crash rate directly.} Both algorithms trade safety against speed only through the weights of the reward, and \cref{sec:res-reward} shows how indirect this is. Constrained formulations
         keep the expected cost, here the crash rate, below a bound with an adaptive penalty, as in the Lagrangian
         version of \ppo{}~\cite{ray2019safexp}; for \ddqn{}, which has the higher crash rate, such a constraint would
         have to be added to the value-based update. A safety shield that overrides dangerous

@@ -190,7 +190,7 @@ Frozen by the team; `common/train_config.py`, `common/networks.py`, `common/conf
 | videos | `milestone_fractions = (0.1, 0.25, 0.5)` + the always-kept final checkpoint; candidate episode seeds shared by both algorithms: both crashed, both completed, and the two disagreement cases (only DDQN / only PPO crashed), `common.failure_cases.video_episode_seeds`; the report video uses training seed 0 of each reward, `main` condition, plus the early / middle milestones (`docs/evaluation_protocol.md` section 11) |
 | derived / engineering (no team decision) | `TARGET_PERFORMANCE["beats_idle"]` = `crash_rate < 0.6` and `mean_speed > 24.8` (idle on `VAL_SEEDS`: 0.6 and 24.7564 m/s, source next to the constant); `checkpoint_every_env_steps = 10,000` (about 10 min of wall time at 12-17 env steps/s per process with up to 8 parallel runs, does not affect results); `update_log_every` K = 100 (DDQN) / 1 (PPO) |
 
-### TO DECIDE BEFORE TRAINING
+### TO DECIDE BEFORE TRAINING (nothing left)
 
 No shared item is left: the budget and the target values were frozen after the SB3 calibration (table above;
 `docs/config_decisions.md`, "Values frozen after the calibration"; evidence `docs/calibration.md`). Both levels must stay
@@ -206,7 +206,7 @@ it is empty for every main-grid run. The `_ph(...)` mechanism stays for any valu
 | DDQN: **DECIDED by tuning** (`docs/tuning_log.md`, chosen `tune-target2000`; no DDQN placeholder left, pinned by `tests/test_frozen_values.py::test_ddqn_defaults_are_frozen_after_tuning`): `lr = 5e-4`, `buffer_size = 50,000`, `batch_size = 64`, `learning_starts = 1,000`, `train_freq = 1`, `gradient_steps = 1`, `target_update_interval = 2,000`, `tau = 1.0`, `eps_start = 1.0`, `eps_end = 0.05`, `eps_decay_fraction = 0.3` (90,000 steps), `max_grad_norm = 10` | `DDQNConfig` | frozen like the shared decisions: a change is reported as a deviation. `lr` 5e-4 and `eps_decay_fraction` 0.3 are the bases of their sensitivity grids (DDQN: lr 1.66667e-4 / 1.5e-3, eps 0.1 / 0.5). All four tuning configurations drove at about 29 m/s; the chosen one reached both target levels at 24,000 env steps |
 | PPO: **DECIDED by tuning** (`docs/tuning_log.md`, chosen `tune-nsteps500`; no PPO placeholder left, pinned by `tests/test_frozen_values.py::test_ppo_defaults_are_frozen_after_tuning`): `lr = 3e-4`, `gae_lambda = 0.95`, `clip_range = 0.2`, `n_envs = 4`, `n_steps = 500` (rollout 2,000), `n_epochs = 10`, `minibatch_size = 100`, `ent_coef = 0.01`, `vf_coef = 0.5`, `max_grad_norm = 0.5`, `target_kl = None`; also decided: `policy_loss = "clip"` (`"kl"` for the PPO-KL variant), `kl_target = 0.01`, `kl_beta_init = 1.0` | `PPOConfig` | frozen like the shared decisions: a change is reported as a deviation. The rollout `n_envs * n_steps` = 2,000 divides 300,000 and 12,000 (`check_budget_matches_rollout`). `lr` 3e-4 and `clip_range` 0.2 are the bases of their sensitivity grids (PPO: lr 1e-4 / 9e-4, clip 0.1 / 0.3); `supp-a2c` resolves `minibatch_size` to 2,000. All four tuning configurations drove at about 21 m/s with 0 crashes and reached neither target level |
 
-Runtime implication. Aggregate throughput here is about 140 env steps/s with 8-12 processes (80-180 depending on
+Runtime implication (estimate made before the main grid; all runs are finished). Aggregate throughput here is about 140 env steps/s with 8-12 processes (80-180 depending on
 the session, `docs/performance_analysis.md` C5, C8), so every 1 M simulated steps cost about 2 h. One
 model costs `T + n_val x val_n_episodes x 30` simulated steps, with `n_val = T / val_every` (`TrainBudget.n_val_points`).
 With the frozen budget (T = 300,000, 25 validations x 20 episodes x 30 steps = 15,000 steps) that is 315,000
@@ -214,30 +214,26 @@ steps; the 40 main-grid models are 12.6 M steps and the 24 sensitivity runs 7.6 
 one machine at the 143 steps/s measured in the calibration (61 h at 92), about 20 h per machine on two (each machine: the 32 runs of one algorithm, 10.1 M steps, at most 8 busy processes). Tuning adds at most
 8 runs (4 per algorithm, one algorithm per machine) at the same budget, 2.5 M steps, about 5 h in total. The first 6 registered supplementary
 runs (PPO machine) add 1.9 M steps, about 3.7 h; the 14 added after the main grid 4.4 M steps (about 8-8.5 h per batch of 8 in parallel). These figures use the SB3 speed of the calibration and ignore
-network updates and the `EpisodeRecorder` overhead (measured: see `README.md`, Training); our implementations may be faster or
-slower than SB3, so re-estimate after tuning. `TrainingRun` prints its own simulation-only estimate from a quiet benchmark before
+network updates and the `EpisodeRecorder` overhead (measured: see `README.md`, Training); the measured times of our
+runs are in each `run_meta.json`. `TrainingRun` prints its own simulation-only estimate from a quiet benchmark before
 starting and refuses above `--max-minutes` (default 45) without `--force`: a 300,000-step run is estimated at hours, so main-grid,
 sensitivity and tuning runs need `--force` (or a larger `--max-minutes`).
 
-### Not expressible in code yet (checklist for the report)
+### Report checklist (all done)
 
-- [ ] Qualitative behaviour (lane changes, overtaking, speed adaptation, failure cases): record videos of
-  crash seeds (`python -m scripts.record_video --from-eval-csv ... --outcome crashed --n 3`) from the final checkpoint
-  AND from an early milestone checkpoint of the same run. Needs trained agents and the `load_agent` TODO in
-  `scripts/record_video.py`. `overtakes` counts vehicles passed, not manoeuvres: confirm on video.
+- [x] Qualitative behaviour (lane changes, overtaking, speed adaptation, failure cases): frame figures in report section 6.8, videos of
+  the final and milestone checkpoints (`scripts/record_video.py`, `scripts/make_videos.py`; linked in the report appendix).
+  `overtakes` counts vehicles passed, not manoeuvres: confirm on video.
 - [x] Evaluation driver for trained agents: `python -m scripts.evaluate_runs` (algorithm-independent, `load_agent` registry,
   `common.evaluate.run_chunk`; `main` runs on all five conditions, sensitivity / supplementary on `main` only, `tune-*` refused;
-  skips complete outputs, `eval_meta.json` per model). DDQN needs only its `load_agent` entry.
-- [ ] "Does a higher return mean better driving?": needs trained models. Compare the ranking by `return_<preset>`
-  with the behavioural metrics (crash rate, completion, mean speed, near-miss, lane changes) across the four reward presets.
-- [ ] Hyperparameter tuning (`docs/tuning_log.md`) and sensitivity (the 24 runs of `expand_sensitivity_grid()`, 3 seeds per
-  setting; run `check_sensitivity_runs` before building the table), reported separately from the main grid.
-- [ ] Cost comparison (DDQN vs PPO): only hardware-independent metrics (env steps to the targets and to the plateau, gradient updates,
-  parameter count). Report wall times, steps/s, `update_time_s` and inference ms per machine (`cpu_model`, `logical_cores` from
-  `run_meta.json`) as within-algorithm information only; run the quiet benchmarks (`quiet_benchmark_steps_per_s`, `inference`) in a
-  quiet process on each machine (runs trained in parallel have disturbed wall times, C8). State the algorithm-by-machine
-  confounding in the limitations.
-- [ ] Critical discussion (limitations: 5 Hz fast simulator, one training density, 5 seeds, hyperparameters tuned on one seed and one reward).
+  skips complete outputs, `eval_meta.json` per model).
+- [x] "Does a higher return mean better driving?": report section 6.5.
+- [x] Hyperparameter tuning (`docs/tuning_log.md`, report appendix B) and sensitivity (the 24 runs of `expand_sensitivity_grid()`,
+  report section 6.7), reported separately from the main grid.
+- [x] Cost comparison (DDQN vs PPO), report section 6.9: only hardware-independent metrics (env steps to the targets and to the plateau,
+  gradient updates, parameter count) are compared; wall times and inference ms are per-machine, within-algorithm information. The
+  algorithm-by-machine confounding is stated in the limitations.
+- [x] Critical discussion and limitations: report section 7.
 
 ## Tests: why they exist and when to run them
 
@@ -267,7 +263,7 @@ When:
   times in `run_meta.json` (C8).
 - A test that creates a real highway-env environment or runs episodes must carry `@pytest.mark.slow`.
 
-Still to add when the algorithms are implemented (each needs the real `DDQNTrainer` / `PPOTrainer`):
+Algorithm tests with the real `DDQNTrainer` / `PPOTrainer` (all done):
 
 - [x] Time-limit handling, for DDQN and PPO: bootstrap from `s'` when `truncated`, value 0 only when `terminated`; test both
   cases on hand-built transitions (`docs/evaluation_protocol.md` section 1). PPO: done (`tests/test_ppo_core.py`, GAE tests;

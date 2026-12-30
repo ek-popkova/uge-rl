@@ -374,7 +374,7 @@ def test_main_variant_cannot_carry_overrides():
 
 # ---- config -------------------------------------------------------------------------------------------------------------
 def test_configs_validate_gamma_and_comparable_network_size():
-    DDQNConfig(), PPOConfig(), TrainBudget()  # the defaults (DDQN placeholders included) are valid
+    DDQNConfig(), PPOConfig(), TrainBudget()  # the defaults are valid
     with pytest.raises(ValueError, match="gamma"):
         DDQNConfig(gamma=MIN_GAMMA - 0.01)
     with pytest.raises(ValueError, match="gamma"):

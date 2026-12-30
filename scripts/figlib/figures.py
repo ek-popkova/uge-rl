@@ -227,12 +227,14 @@ def fig_tradeoff(data: ResultsData, condition: str = "main") -> list[Figure]:
 
     ax_all.set_xlim(math.floor(np.nanmin(xs)) - 0.5, math.ceil(np.nanmax(xs)) + 0.5)
     ax_all.set_ylim(-0.04, 1.04)
+    zoom_boxes = []
     for k, (algo, ax) in enumerate(zip(zoom_algos, zoom_axes)):
         letter = "bcdefg"[k]
         zoom_x, zoom_y = _zoom_window(pm[(pm["algorithm"] == algo) & (pm["role"] == "main")],
                                       stats[(stats["algorithm"] == algo) & (stats["role"] == "main")])
         ax.set_xlim(*zoom_x)
         ax.set_ylim(*zoom_y)
+        zoom_boxes.append((zoom_x, zoom_y))
         ax.set_title(f"{algo_label(algo)} (zoom)", fontsize=8.5, pad=4)
         ax_all.add_patch(Rectangle((zoom_x[0], zoom_y[0]), zoom_x[1] - zoom_x[0], zoom_y[1] - zoom_y[0], fill=False,
                                    ec="#555555", lw=0.8, ls=(0, (2, 1.5)), zorder=5))
@@ -247,8 +249,16 @@ def fig_tradeoff(data: ResultsData, condition: str = "main") -> list[Figure]:
 
     avoid_all = np.array([[b["mean_speed"], b["crash_rate"]] for _, b in baselines]
                          + list(zip(stats["mean_speed"], stats["crash_rate"])))
-    place_labels(ax_all, [PointLabel(b["mean_speed"], b["crash_rate"], policy, MUTED_TEXT) for policy, b in baselines],
-                 avoid=avoid_all)
+    free = []
+    for policy, b in baselines:
+        x, y = float(b["mean_speed"]), float(b["crash_rate"])
+        box = next((z for z in zoom_boxes if z[0][0] <= x <= z[0][1] and z[1][0] <= y <= z[1][1]), None)
+        if box is None:
+            free.append(PointLabel(x, y, policy, MUTED_TEXT))
+        else:  # inside a zoom window: label above the dashed box, left-aligned (the window letter is on the right)
+            ax_all.annotate(policy, (box[0][0], box[1][1]), xytext=(0, 2), textcoords="offset points", fontsize=7,
+                            color=MUTED_TEXT, ha="left", va="bottom", zorder=6)
+    place_labels(ax_all, free, avoid=avoid_all)
     # The trained models sit too close together for direct labels (and the layout changes when DDQN arrives): a key
     # above the panels names the rewards (colour) and algorithms (marker); the baselines are labelled directly in (a).
     rewards = _sorted_rewards(stats["train_reward"])
@@ -616,11 +626,11 @@ def fig_sensitivity(data: ResultsData) -> list[Figure]:
     out = []
     for (metric, ylabel), name in zip(SENS_METRICS, ("f5_sensitivity", "f5b_sensitivity_speed")):
         fig, n_seeds = _sensitivity_row(points, columns, metric, ylabel)
-        what = (f"return under the \code{{{SENSITIVITY_REWARD}}} preset" if metric.startswith("return_")
+        what = (f"return under the \\code{{{SENSITIVITY_REWARD}}} preset" if metric.startswith("return_")
                 else "mean speed")
-        caption = (f"Hyper-parameter sensitivity, {what} (reward \code{{{SENSITIVITY_REWARD}}}, test condition "
-                   f"\code{{main}}, seeds {SENSITIVITY_SEEDS[0]}--{SENSITIVITY_SEEDS[-1]}), one parameter varied at a "
-                   f"time. Large points: mean over {', '.join(str(n) for n in sorted(n_seeds))} seeds with 95\% "
+        caption = (f"Hyper-parameter sensitivity, {what} (reward \\code{{{SENSITIVITY_REWARD}}}, test condition "
+                   f"\\code{{main}}, seeds {SENSITIVITY_SEEDS[0]}--{SENSITIVITY_SEEDS[-1]}), one parameter varied at a "
+                   f"time. Large points: mean over {', '.join(str(n) for n in sorted(n_seeds))} seeds with 95\\% "
                    "Student-$t$ interval; small points: single seeds. The shaded band and dashed line are the base value "
                    "(the main-grid runs with the same seeds), which is not re-run.")
         out.append(Figure(name, fig, caption))
@@ -722,10 +732,12 @@ def fig_supplementary(data: ResultsData) -> list[Figure]:
     for r in rows:
         if prev is not None and r["group"] != prev:
             y += 0.6
+        if r["undertrained"]:
+            y += 0.7  # room for the printed mean and interval above the row
         ys.append(y)
         y += 1.0
         prev = r["group"]
-    fig, axes = plt.subplots(1, 2, figsize=(FULL_WIDTH, 0.25 * len(rows) + 0.9), sharey=True,
+    fig, axes = plt.subplots(1, 2, figsize=(FULL_WIDTH, 0.25 * len(rows) + 1.05), sharey=True,
                              gridspec_kw={"wspace": 0.08})
     for ax, (metric, xlabel) in zip(axes, metrics):
         # x range from every row except the undertrained ones (their interval would compress the others)
@@ -762,7 +774,7 @@ def fig_supplementary(data: ResultsData) -> list[Figure]:
     for yy, r in zip(ys, rows):
         if r["undertrained"]:
             for ax in axes:
-                ax.axhspan(yy - 0.45, yy + 0.45, color="#f2f2f2", zorder=0, lw=0)
+                ax.axhspan(yy - 1.0, yy + 0.5, color="#f2f2f2", zorder=0, lw=0)
     panel_letter(axes[0], "a")
     panel_letter(axes[1], "b")
     top_legend(fig, [Line2D([], [], marker="o", color="#333333", ls="none", ms=5, label="main grid (reference)"),

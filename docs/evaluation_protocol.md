@@ -1,7 +1,7 @@
 # Evaluation protocol
 
-This protocol is fixed before any agent is trained. It describes how DDQN and PPO are trained, tested and compared, so
-that the text can be copied into the report. Code: `common/evaluate.py`, `common/metrics.py`, `common/aggregate.py`,
+This protocol was fixed before any agent of the comparison was trained. It describes how DDQN and PPO are trained, tested and compared.
+Code: `common/evaluate.py`, `common/metrics.py`, `common/aggregate.py`,
 `common/baselines.py`, `common/paths.py`, `common/seeding.py`; training-time tracking: `common/training.py`,
 `common/train_logging.py`, `common/train_env.py`, `common/run_meta.py`, `common/benchmark.py`,
 `common/train_config.py`; values: `common/config.py`.
@@ -260,7 +260,8 @@ reach a result table. Supplementary runs are the variants `supp-<name>` of the p
 `common.train_config.SUPPLEMENTARY_RUNS`; a run with a supplementary reward preset (`common.config.SUPPLEMENTARY_REWARDS`) has that
 preset as `<reward>`. `load_eval_episodes` and `per_model_table` exclude them unless `include_supplementary=True`, so they never
 reach a DDQN vs PPO table. Every table carries a `role` column (`common.paths.variant_role`: `main`, `sensitivity`, `tuning`,
-`supplementary`). Helpers in `common/paths.py`. `results/` is git-ignored.
+`supplementary`). Helpers in `common/paths.py`. Git tracks only the
+validation and update logs, `run_meta.json` and the test CSVs of `results/`; checkpoints, `train_log.csv` and videos are ignored.
 
 ## 10. Fixed before training, not to be changed after seeing results
 
@@ -270,8 +271,8 @@ episodes; the metric definitions including the near-miss threshold of 1.5 s and 
 interval over seeds); gamma >= 0.99; the same step budget (`TrainBudget`: total steps, validation interval and number of
 validation episodes) and network size for both algorithms; the treatment of time-limit truncation. Any deviation is reported
 as such. No shared item is open any more: the values below were decided after the SB3 calibration (`docs/config_decisions.md`, "Values
-frozen after the calibration"); only the algorithm-specific hyperparameters are still placeholders (list in `CLAUDE.md`, "TO DECIDE
-BEFORE TRAINING") that their owners choose during tuning, before the first main-grid run.
+frozen after the calibration"); the algorithm-specific hyperparameters were chosen by their owners during tuning, before the
+first main-grid run (`docs/tuning_log.md`).
 
 Shared training decisions, agreed by the team (`docs/config_decisions.md`, "Shared training decisions"); they may only change by
 team agreement, and a change after the main grid has started is reported as a deviation:
@@ -295,7 +296,7 @@ team agreement, and a change after the main grid has started is reported as a de
   (`expand_sensitivity_grid`). `check_sensitivity_run` / `check_sensitivity_runs` fail if a sensitivity run differs from the
   main run in anything but its varied parameter. Relative values are resolved from the base config at expansion time; the
   absolute values are in the run's `run_meta.json` (`hyperparameters`, plus `resolved.eps_decay_steps` for the DDQN epsilon
-  schedule). The 24 runs for the current placeholder bases are listed in `docs/config_decisions.md`.
+  schedule). The 24 runs are listed in `docs/config_decisions.md`.
 - **Supplementary runs** (outside the DDQN vs PPO comparison, reported separately): declared before training in
   `common.train_config.SUPPLEMENTARY_RUNS` (name -> algorithm, exact overrides, rewards, seeds of `TRAIN_SEEDS`, purpose; validated
   at import), run as `--variant supp-<name>` with the frozen budget and the training density. `check_run_roles` refuses a `supp-`
@@ -421,7 +422,10 @@ reward and training seed) by `common.failure_cases.video_episode_seeds`, always 
 A category is empty (`None`) when no seed qualifies; the report then says so and, for `both_*`, shows each final model's first
 seed of `list_episodes_by_outcome` instead. **The rule yields candidates for every (reward, training seed), but the report
 video uses only training seed 0 of each reward, on the `main` condition, plus the early and middle milestone checkpoints of
-the same models.** That keeps the video short; the other candidates stay available.
+the same models.** That keeps the video short; the other candidates stay available. `python -m scripts.make_videos` records this
+set with captions, sorted by reward and episode, into `results/videos/collection/` (git-ignored). The clips linked in the report are the plain
+`scripts/record_video.py` recordings of the same episodes, one folder per algorithm (`ddqn_videos`, `ppo_videos`),
+plus the overview video of the collection (`0_overview.mp4`, shared as `overview_ddqn_vs_ppo.mp4`).
 
 ## References
 
